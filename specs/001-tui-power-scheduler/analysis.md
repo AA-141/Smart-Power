@@ -43,7 +43,7 @@ All requirements, edge cases, lifecycle behaviors, safety constraints, and user 
 | **I. Windows-First Python** | COMPLIANT | Uses standard library `subprocess` (`shutdown.exe`) and `ctypes` (`Powrprof.dll`, `user32.dll`). No generic cross-platform bloat. |
 | **II. Separation of Concerns** | COMPLIANT | `tui/` knows nothing about Win32 APIs; `actions/` knows nothing about TUI rendering; `worker.py` communicates purely through `core.storage`. |
 | **III. Pragmatic Simplicity (YAGNI)** | COMPLIANT | Synchronous Rich + `msvcrt` keyboard loop; no async framework; atomic single-file JSON persistence; zero DB or Windows services. |
-| **IV. Dependency Economy** | COMPLIANT | Zero new pip packages needed; reuses existing `rich` (14.3.3) and `psutil` (7.2.2). |
+| **IV. Dependency Economy** | COMPLIANT | Uses Python stdlib (`ctypes` for Win32 APIs and process liveness) and `rich` for TUI rendering; avoids extra process-inspection packages. |
 | **V. Safety & Resilient Error Handling** | COMPLIANT | 2-step confirmation gates for scheduling & cancel; 2-minute grace period alert for destructive actions; atomic file writes. |
 | **VI. Resource Efficiency** | COMPLIANT | Idle worker sleeps via OS timer primitives; memory footprint < 15 MB RAM; CPU usage < 0.1%. |
 | **VII. Testability** | COMPLIANT | `PowerExecutor` supports `dry_run=True`; all core logic tested with stdlib `unittest` without triggering actual Windows shutdowns. |

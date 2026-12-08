@@ -41,7 +41,7 @@
      - Standard user rights (no admin required to schedule).
      - Headless (no console window flashes or remains on screen).
      - Persists after TUI closes; updates `%LOCALAPPDATA%\SmartPower\state.json`.
-     - Re-attaching TUI reads `state.json` and verifies worker PID via `psutil.pid_exists(pid)`.
+     - Re-attaching TUI reads `state.json` and verifies worker PID via Win32 `ctypes` (`OpenProcess` / `GetExitCodeProcess`).
      - In event of reboot, worker PID disappears; next launch cleanly expires the schedule.
    - *Cons*: Consumes ~12-15 MB RAM while running. Meets the < 25 MB budget easily.
 

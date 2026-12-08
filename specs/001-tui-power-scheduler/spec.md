@@ -95,7 +95,6 @@ If the machine enters Sleep or Standby during an active countdown and wakes up a
 ### Edge Cases
 
 - **Midnight Rollover**: An exact time input earlier than the current time (e.g., current time is 22:30, user inputs 01:15) is scheduled for the following day, displaying "+1 day / Tomorrow at 01:15" explicitly.
-- **External Cancellation**: If an external command (e.g., manual `shutdown /a` run in CMD) cancels an active shutdown, Smart Power catches this, cleans up the state file, and notifies the user.
 - **System Reboot Prior to Target**: If Windows reboots before the target time, the schedule is treated as void on next launch and will not run.
 - **Terminal Resize / Small Dimensions**: The TUI supports standard terminal sizes (80x24 minimum) gracefully without line clipping or buffer overflow.
 - **Rapid Keystrokes & Key Buffering**: Double-tapping Enter on confirmation screens does not cause duplicate worker spawns.

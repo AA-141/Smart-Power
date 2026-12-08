@@ -13,7 +13,7 @@ Smart Power is a Windows-first desktop utility featuring a polished, interactive
 ## Technical Context
 
 **Language/Version**: Python 3.10+ (targeted and tested on Python 3.11.15 on Windows 11)  
-**Primary Dependencies**: `rich` (v14.3.3, already installed in environment), standard library `msvcrt`, `subprocess`, `ctypes`, `threading`, `json`, `psutil` (v7.2.2, already installed for process health checks)  
+**Primary Dependencies**: `rich` (TUI rendering/styling), Python standard library (`msvcrt`, `subprocess`, `ctypes`, `threading`, `json`) — including `ctypes` Win32 calls for process health checks
 **Storage**: Atomic JSON persistence at `%LOCALAPPDATA%\SmartPower\state.json` (fallback `~/.smart_power/state.json`)  
 **Testing**: Python standard library `unittest` (`test_timing.py`, `test_actions.py`, `test_storage.py`, `test_worker.py`)  
 **Target Platform**: Microsoft Windows 10 (1903+) / Windows 11 (Windows Terminal & ConHost with ANSI support)  
@@ -31,7 +31,7 @@ Smart Power is a Windows-first desktop utility featuring a polished, interactive
 - [x] **I. Windows-First Python Implementation**: Utilizes native Windows facilities (`shutdown.exe`, `Powrprof.dll`, `user32.dll`) via stdlib `subprocess` and `ctypes`.
 - [x] **II. Strict Separation of Concerns**: TUI views (`tui/`), core application logic (`core/`), power execution (`actions/`), background execution (`worker.py`), and storage (`core/storage.py`) are strictly decoupled.
 - [x] **III. Pragmatic Simplicity (Anti-Over-Engineering)**: Zero unnecessary abstractions or frameworks; direct synchronous keyboard loop and simple worker process.
-- [x] **IV. Dependency Economy**: Leverages Python stdlib and already-installed `rich` and `psutil`. No new dependencies introduced.
+- [x] **IV. Dependency Economy**: Leverages Python stdlib (`ctypes` for process health checks) and `rich` for TUI rendering. No unnecessary third-party dependencies introduced.
 - [x] **V. Operational Safety & Resilience**: 2-step confirmation for scheduling and cancellation; 2-minute grace period alert for destructive actions; atomic file persistence.
 - [x] **VI. Resource Efficiency**: Non-blocking sleep synchronization in worker; idle resource usage well below limits (< 15 MB).
 - [x] **VII. Testability & Incremental Evolution**: Actions interface supports mock dry-run execution; modular registry enables adding future actions without rewrites.

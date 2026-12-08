@@ -8,24 +8,27 @@
 ## 1. Running Smart Power
 
 ### Interactive TUI Mode
-Launch the application directly with Python 3.10+:
+Launch the application from the repository root with Python 3.10+:
 
-```bash
-python -m smart_power
+```powershell
+python -m src.smart_power
 ```
 
-Or via direct script invocation:
-```bash
-python src/smart_power/main.py
+Or with `PYTHONPATH=src`:
+```powershell
+$env:PYTHONPATH="src"
+python -m smart_power
 ```
 
 ### Dry-Run / Test Mode (Safe Execution)
 To test all UI interactions, countdowns, and timers without actually shutting down or sleeping your PC:
 
-```bash
-set SMART_POWER_DRY_RUN=1
-python -m smart_power
+```powershell
+$env:SMART_POWER_DRY_RUN="1"
+python -m src.smart_power
 ```
+
+*(In Command Prompt `cmd.exe`, use `set SMART_POWER_DRY_RUN=1` and `python -m src.smart_power`.)*
 
 ---
 
