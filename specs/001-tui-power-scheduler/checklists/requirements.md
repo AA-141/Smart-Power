@@ -53,7 +53,7 @@
 - [x] **CHK022**: Color scheme conforms to the strict palette: pure black background (`#000000`), blue and white primary elements, purple accent dividers/titles, and orange alert banners.
 - [x] **CHK023**: 100% of user-facing copy, labels, dialogues, notifications, and menu hotkeys are written in clear English.
 - [x] **CHK024**: Full keyboard accessibility is verified: Arrow keys, Enter, Esc, C, Q, and Tab provide complete control without requiring a mouse.
-- [x] **CHK025**: Power action architecture follows a pluggable registry pattern (`PowerActionHandler`), allowing future actions (e.g., Hibernate, Sign Out) to be added without modifying the TUI or scheduler core.
+- [x] **CHK025**: Power action architecture follows a pluggable registry pattern (`PowerActionHandler`), allowing future actions to be added without modifying the TUI or scheduler core.
 
 ---
 

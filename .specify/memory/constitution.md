@@ -11,7 +11,7 @@
   - **UI Layer**: Presentation and user interaction only; contains zero business, timing, or power execution logic.
   - **Application Logic**: Orchestrates workflows, coordinates actions, and validates inputs.
   - **Scheduler / Timing Engine**: Manages timers, delays, and countdowns without coupling to power mechanics.
-  - **OS Power Engine**: Encapsulates Windows power operations (shutdown, restart, sleep, hibernate, abort, lock, sign-out).
+  - **OS Power Engine**: Encapsulates Windows power operations (shutdown, restart, sleep, abort, lock).
   - **Configuration**: Handles persistent user settings, defaults, and serialization.
   - **Error & Diagnostic Handling**: Centralizes error translation, user feedback, and diagnostic logging.
 - New power actions and scheduling modes must be pluggable via consistent interfaces without modifying core orchestration logic or triggering structural rewrites.
