@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import sys
-import traceback
+
+from .core import logging_utils
 
 
 def main(argv=None) -> int:
@@ -12,9 +13,10 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         return 0
     except Exception as exc:  # noqa: BLE001 - boundary converts crashes to English output
+        log_path = logging_utils.log_exception("main", exc)
         print(f"Smart Power encountered an error: {exc}")
         print("No power action was executed. Please retry with valid input.")
-        traceback.print_exc()
+        print(f"Log file: {log_path}")
         return 1
 
 

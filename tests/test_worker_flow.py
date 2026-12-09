@@ -208,13 +208,15 @@ class GracePeriodTests(WorkerTestCase):
         self.assertEqual([c["force"] for c in action.calls], [False, True])
         self.assertEqual(storage.load_state().status, ScheduleStatus.FAILED)
 
-    def test_forced_failure_is_recorded(self):
+    def test_forced_failure_is_recorded_and_logged(self):
         storage.save_state(make_schedule())
         action = FakeAction(BLOCKED, DENIED)
         self.assertEqual(self.run_worker(action), 5)
         state = storage.load_state()
         self.assertEqual(state.status, ScheduleStatus.FAILED)
         self.assertEqual(state.error_message, "Access is denied")
+        self.assertTrue(self.log_path.exists())
+        self.assertIn("Access is denied", self.log_path.read_text(encoding="utf-8"))
 
     def test_user_cancellation_during_grace_prevents_forced_run(self):
         storage.save_state(make_schedule())
@@ -233,14 +235,29 @@ class GracePeriodTests(WorkerTestCase):
         self.assertEqual(self.run_worker(action), 0)
         self.assertEqual([c["force"] for c in action.calls], [True])
 
-    def test_non_blocking_failure_is_not_reported_as_blocked(self):
-        # Spec FR-012 grants grace only when the action is blocked by running apps.
+    def test_non_blocking_failure_enters_grace_with_cause_specific_message(self):
         storage.save_state(make_schedule())
         action = FakeAction(DENIED, OK)
-        self.run_worker(action)
+        self.assertEqual(self.run_worker(action), 0)
+        self.assertEqual([c["force"] for c in action.calls], [False, True])
         state_after_first = action.state_at_call[1]
-        if state_after_first is not None and state_after_first.grace_period_granted:
-            self.assertNotIn("Blocked by running applications", state_after_first.error_message or "")
+        self.assertEqual(state_after_first.status, ScheduleStatus.GRACE_PERIOD)
+        self.assertTrue(state_after_first.grace_period_granted)
+        self.assertNotIn("Blocked by running applications", state_after_first.error_message or "")
+        self.assertIn("Access is denied", state_after_first.error_message or "")
+        self.assertIn("2-minute grace period", (state_after_first.error_message or "").lower())
+        self.assertEqual(storage.load_state().status, ScheduleStatus.COMPLETED)
+
+    def test_non_blocking_failure_stays_failed_if_forced_retry_also_fails(self):
+        storage.save_state(make_schedule())
+        action = FakeAction(DENIED, DENIED)
+        self.assertEqual(self.run_worker(action), 5)
+        self.assertEqual([c["force"] for c in action.calls], [False, True])
+        final = storage.load_state()
+        self.assertEqual(final.status, ScheduleStatus.FAILED)
+        self.assertEqual(final.error_message, "Access is denied")
+        self.assertTrue(self.log_path.exists())
+        self.assertIn("Access is denied", self.log_path.read_text(encoding="utf-8"))
 
     def test_dry_run_completes_without_grace_and_flags_dry_run(self):
         os.environ["SMART_POWER_DRY_RUN"] = "1"
@@ -250,18 +267,31 @@ class GracePeriodTests(WorkerTestCase):
         self.assertEqual(action.calls, [{"force": False, "dry_run": True}])
         self.assertEqual(storage.load_state().status, ScheduleStatus.COMPLETED)
 
+    def test_dry_run_respects_mocked_failure_and_grants_grace(self):
+        os.environ["SMART_POWER_DRY_RUN"] = "1"
+        storage.save_state(make_schedule())
+        action = FakeAction(DENIED, OK)
+        self.assertEqual(self.run_worker(action), 0)
+        self.assertEqual(action.calls, [{"force": False, "dry_run": True}, {"force": True, "dry_run": True}])
+        self.assertEqual(storage.load_state().status, ScheduleStatus.COMPLETED)
+
 
 class CrashSafetyTests(WorkerTestCase):
     def test_exception_in_action_is_recorded_not_left_armed(self):
-        # FR-015 / constitution V: no unhandled crash; a dead worker must not leave an ARMED schedule behind.
+        # FR-003 / constitution V: no unhandled crash; a dead worker must log and mark FAILED.
         storage.save_state(make_schedule(action=PowerActionType.LOCK))
         action = FakeAction(RuntimeError("boom"), destructive=False)
-        try:
-            self.run_worker(action)
-        except Exception:
-            pass
+        exit_code = self.run_worker(action)
+        self.assertEqual(exit_code, 1)
         state = storage.load_state()
         self.assertFalse(state.is_live, f"schedule left live after crash: {state.status}")
+        self.assertEqual(state.status, ScheduleStatus.FAILED)
+        self.assertIn("Background worker stopped unexpectedly", state.error_message or "")
+        self.assertIn("boom", state.error_message or "")
+        self.assertTrue(self.log_path.exists())
+        log_text = self.log_path.read_text(encoding="utf-8")
+        self.assertIn("boom", log_text)
+        self.assertIn("Traceback", log_text)
 
     def test_unknown_action_id_in_state_is_rejected_by_loader(self):
         payload = make_schedule().to_dict()

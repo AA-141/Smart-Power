@@ -157,14 +157,17 @@ class WallClockTests(unittest.TestCase):
 
 
 class FormattingTests(unittest.TestCase):
-    def test_countdown(self):
-        self.assertEqual(timing.format_countdown(0), "00:00:00")
-        self.assertEqual(timing.format_countdown(59.9), "00:00:59")
+    def test_countdown_uses_ceiling_without_skipping(self):
+        self.assertEqual(timing.format_countdown(0.0), "00:00:00")
+        self.assertEqual(timing.format_countdown(0.2), "00:00:01")
+        self.assertEqual(timing.format_countdown(59.9), "00:01:00")
+        self.assertEqual(timing.format_countdown(1499.1), "00:25:00")
+        self.assertEqual(timing.format_countdown(1500.0), "00:25:00")
         self.assertEqual(timing.format_countdown(3661), "01:01:01")
         self.assertEqual(timing.format_countdown(86400), "24:00:00")
 
     def test_countdown_never_negative(self):
-        self.assertEqual(timing.format_countdown(-5), "00:00:00")
+        self.assertEqual(timing.format_countdown(-5.0), "00:00:00")
 
     def test_duration_pluralization(self):
         self.assertEqual(timing.format_duration(3661), "1 hour 1 minute 1 second")
@@ -176,6 +179,10 @@ class FormattingTests(unittest.TestCase):
     def test_target_label_is_english(self):
         label = timing.format_target(datetime(2026, 12, 8, 15, 30))
         self.assertEqual(label, "Tuesday, December 08, 2026 at 03:30 PM")
+
+    def test_format_clock_time(self):
+        self.assertEqual(timing.format_clock_time(datetime(2026, 12, 8, 15, 30)), "03:30 PM")
+        self.assertEqual(timing.format_clock_time(datetime(2026, 12, 8, 0, 0)), "12:00 AM")
 
 
 if __name__ == "__main__":

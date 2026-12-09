@@ -91,46 +91,173 @@ class WizardNavigationTests(AppTestCase):
         self.assertEqual(self.app.run(), 0)
         self.assertEqual(self._keys, [])
 
-    def test_escape_from_action_menu_returns_to_menu_not_exit(self):
-        self.script(ENTER, "5", ENTER, ESC, "q")
+    def test_escape_from_action_menu_returns_to_time_input_then_main_menu(self):
+        self.script(ENTER, "5", ENTER, ESC, ESC, "q")
         self.assertEqual(self.app.run(), 0)
         self.assertEqual(self._keys, [])
         self.assertFalse(self.state_path.exists())
 
+    def test_step_by_step_back_from_review_to_main_menu(self):
+        self.fake_worker()
+        self.script(ENTER, "5", ENTER, ENTER, ESC, ESC, ESC, "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertEqual(self._keys, [])
+        self.assertFalse(self.state_path.exists())
+        self.popen.assert_not_called()
+
+    def test_inline_invalid_time_stays_editable_in_place(self):
+        self.fake_worker()
+        # Type '0', press Enter (invalid -> stays with '0'), append '5' -> '05' (5 min), continue to arm.
+        self.script(ENTER, "0", ENTER, "5", ENTER, ENTER, ENTER, "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertIn("at least 1 minute", self.text)
+        state = storage.load_state()
+        self.assertIsNotNone(state)
+        self.assertEqual(state.status, ScheduleStatus.ARMED)
+
 
 class TimeInputTests(AppTestCase):
-    def test_relative_valid_input_returns_target(self):
-        self.script("2", "5", ENTER)
+    def test_relative_valid_input_arms_expected_duration(self):
+        self.fake_worker()
+        self.script(ENTER, "2", "5", ENTER, ENTER, ENTER, "q")
         before = datetime.now()
-        target = self.app._ask_time(0)
+        self.assertEqual(self.app.run(), 0)
+        target = storage.load_state().target_datetime
         self.assertAlmostEqual((target - before).total_seconds(), 1500, delta=3)
 
     def test_invalid_relative_input_shows_english_error_then_can_cancel(self):
-        self.script("0", ENTER, ESC)
-        self.assertIsNone(self.app._ask_time(0))
+        self.script(ENTER, "0", ENTER, ESC, "q")
+        self.assertEqual(self.app.run(), 0)
         self.assertIn("at least 1 minute", self.text)
         self.assertNotIn("Traceback", self.text)
+        self.assertFalse(self.state_path.exists())
 
     def test_garbage_exact_input_shows_error(self):
-        self.script("a", "b", ENTER, ESC)
-        self.assertIsNone(self.app._ask_time(1))
+        self.script(DOWN, ENTER, "a", "b", ENTER, ESC, "q")
+        self.assertEqual(self.app.run(), 0)
         self.assertIn("valid time", self.text)
+        self.assertFalse(self.state_path.exists())
 
     def test_backspace_edits_input(self):
-        self.script("9", "9", "\x08", "5", ENTER)
+        self.fake_worker()
+        self.script(ENTER, "9", "9", "\x08", "5", ENTER, ENTER, ENTER, "q")
         before = datetime.now()
-        self.assertAlmostEqual((self.app._ask_time(0) - before).total_seconds(), 95 * 60, delta=3)
+        self.assertEqual(self.app.run(), 0)
+        self.assertAlmostEqual((storage.load_state().target_datetime - before).total_seconds(), 95 * 60, delta=3)
 
     def test_input_length_is_capped(self):
-        self.script(*(["1"] * 40), ENTER, ESC)
-        self.assertIsNone(self.app._ask_time(0))
+        self.script(ENTER, *(["1"] * 40), ENTER, ESC, "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertFalse(self.state_path.exists())
 
     def test_exact_time_rollover_is_announced_as_tomorrow_at_time(self):
-        self.script("0", "0", ":", "0", "0", ENTER, "x")
-        target = self.app._ask_time(1)
+        self.fake_worker()
+        self.script(DOWN, ENTER, "0", "0", ":", "0", "0", ENTER, "x", ENTER, ENTER, "q")
+        self.assertEqual(self.app.run(), 0)
+        target = storage.load_state().target_datetime
         self.assertEqual((target.hour, target.minute), (0, 0))
         self.assertGreater(target, datetime.now())
-        self.assertIn("tomorrow at", self.text.lower())
+        self.assertIn("Tomorrow at 12:00 AM", self.text)
+
+
+class TimingAccuracyAndCountdownTests(AppTestCase):
+    def test_relative_duration_is_anchored_only_at_final_confirmation(self):
+        clock = [datetime(2026, 12, 9, 16, 0, 0)]
+
+        def advance_60s():
+            clock[0] = datetime(2026, 12, 9, 16, 1, 0)
+
+        class FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        self.fake_worker()
+        # Enter 25m at 16:00:00, pause 60s before choosing action & confirming at 16:01:00.
+        self.script(ENTER, "2", "5", ENTER, advance_60s, ENTER, ENTER, "q")
+        with mock.patch.object(app_module, "datetime", FakeDateTime), \
+                mock.patch.object(app_module.timing, "datetime", FakeDateTime):
+            self.assertEqual(self.app.run(), 0)
+        self.assertIn("25 minutes", self.text)
+        state = storage.load_state()
+        self.assertEqual(state.target_datetime, datetime(2026, 12, 9, 16, 26, 0))
+        self.assertEqual(state.created_datetime, datetime(2026, 12, 9, 16, 1, 0))
+
+    def test_exact_time_expiring_on_review_rolls_to_tomorrow_and_requires_second_confirm(self):
+        clock = [datetime(2026, 12, 9, 16, 0, 30)]
+
+        def expire_clock():
+            clock[0] = datetime(2026, 12, 9, 16, 1, 10)
+
+        class FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        self.fake_worker()
+        # Exact 16:01 -> Action Select -> Review -> clock passes 16:01 -> Enter (rolls over, NOT armed yet) -> Enter (arms for tomorrow) -> Q
+        self.script(DOWN, ENTER, "1", "6", ":", "0", "1", ENTER, ENTER, expire_clock, ENTER, ENTER, "q")
+        with mock.patch.object(app_module, "datetime", FakeDateTime), \
+                mock.patch.object(app_module.timing, "datetime", FakeDateTime):
+            self.assertEqual(self.app.run(), 0)
+        self.assertIn("Tomorrow at 04:01 PM", self.text)
+        self.assertEqual(self.popen.call_count, 1)
+        state = storage.load_state()
+        self.assertEqual(state.target_datetime, datetime(2026, 12, 10, 16, 1, 0))
+
+    def test_active_countdown_uses_manual_refresh_and_redraws_only_on_second_change(self):
+        base = datetime(2026, 12, 9, 16, 0, 0)
+        ticks = [
+            base,
+            base + timedelta(milliseconds=80),
+            base + timedelta(milliseconds=160),
+            base + timedelta(seconds=1, milliseconds=10),
+            base + timedelta(seconds=2, milliseconds=10),
+            base + timedelta(seconds=3, milliseconds=10),
+        ]
+        idx = {"i": 0}
+
+        class StepDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                val = ticks[min(idx["i"], len(ticks) - 1)]
+                return val
+
+        def step_and_noop():
+            idx["i"] += 1
+
+        schedule = make_schedule(action=PowerActionType.LOCK, pid=self.live_pid())
+        schedule.target_time_iso = (base + timedelta(seconds=5)).isoformat(timespec="seconds")
+        storage.save_state(schedule)
+
+        updates = []
+        live_kwargs = {}
+
+        class SpyLive:
+            def __init__(self, renderable, **kwargs):
+                live_kwargs.update(kwargs)
+                updates.append((renderable, True))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def update(self, renderable, *, refresh=False):
+                updates.append((renderable, refresh))
+
+            def stop(self):
+                pass
+
+        self.script(step_and_noop, step_and_noop, step_and_noop, step_and_noop, step_and_noop, "q")
+        with mock.patch.object(app_module, "Live", SpyLive), \
+                mock.patch.object(app_module, "datetime", StepDateTime):
+            self.assertEqual(self.app.run(), 0)
+        self.assertIs(live_kwargs.get("auto_refresh"), False)
+        # Initial render (5s) + 3 whole-second transitions (4s, 3s, 2s) -> 4 renders total, never duplicate 5s polls.
+        self.assertEqual(len(updates), 4)
+        self.assertTrue(all(refresh for _, refresh in updates))
 
 
 class ArmingFlowTests(AppTestCase):
@@ -157,21 +284,24 @@ class ArmingFlowTests(AppTestCase):
         self.assertEqual((state.target_datetime.hour, state.target_datetime.minute), (23, 59))
 
     def test_action_menu_wraps_upward_to_last_action(self):
-        self.script(UP, ENTER)
-        self.assertIs(self.app._ask_action(), registry.get("lock"))
+        self.fake_worker()
+        self.script(ENTER, "5", ENTER, UP, ENTER, ENTER, "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertEqual(storage.load_state().action, PowerActionType.LOCK)
 
     def test_nothing_is_armed_before_confirmation(self):
         self.fake_worker()
-        self.script(ENTER, "5", ENTER, ENTER, "n")
+        self.script(ENTER, "5", ENTER, ENTER, "n", ESC, ESC, "q")
         self.assertEqual(self.app.run(), 0)
         self.assertFalse(self.state_path.exists())
         self.popen.assert_not_called()
 
     def test_escape_on_review_goes_back_instead_of_quitting(self):
         self.fake_worker()
-        self.script(ENTER, "5", ENTER, ENTER, ESC, "q")
-        self.app.run()
-        self.assertEqual(self._keys, [], "app quit on Esc instead of returning to the previous step")
+        self.script(ENTER, "5", ENTER, ENTER, ESC, DOWN, ENTER, ENTER, "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertEqual(self._keys, [], "app quit on Esc instead of returning to action selection")
+        self.assertEqual(storage.load_state().action, PowerActionType.RESTART)
 
     def test_double_enter_on_confirmation_spawns_one_worker_and_does_not_cancel(self):
         self.fake_worker()
@@ -181,25 +311,42 @@ class ArmingFlowTests(AppTestCase):
         self.assertEqual(storage.load_state().status, ScheduleStatus.ARMED)
 
     def test_confirmation_refused_when_a_schedule_is_already_live(self):
-        # FR-004: only one active schedule; a second window must not overwrite it or start another worker.
-        first = make_schedule(seconds_from_now=600, pid=self.live_pid(), schedule_id="first")
-        storage.save_state(first)
+        # FR-007/FR-008: a second window must block duplicate schedules and offer Edit/Cancel/View.
+        other_pid = self.live_pid()
+
+        def arm_from_window_a():
+            storage.save_state(make_schedule(seconds_from_now=600, pid=other_pid, schedule_id="first"))
+
         self.fake_worker()
-        self.script(ENTER, "q")
-        self.app._confirm_and_arm(registry.get("lock"), datetime.now() + timedelta(minutes=5), ScheduleMode.RELATIVE)
+        # Window B starts idle, enters 5m + Lock, Window A arms right before Confirm, Window B presses Enter -> Conflict -> V -> Q.
+        self.script(ENTER, "5", ENTER, UP, ENTER, arm_from_window_a, ENTER, "v", "q")
+        self.assertEqual(self.app.run(), 0)
         self.popen.assert_not_called()
         self.assertEqual(storage.load_state().schedule_id, "first")
+        self.assertIn("ACTIVE SCHEDULE EXISTS", self.text)
+
+    def test_conflict_allows_cancelling_existing_schedule(self):
+        other_pid = self.live_pid()
+
+        def arm_from_window_a():
+            storage.save_state(make_schedule(seconds_from_now=600, pid=other_pid, schedule_id="first"))
+
+        self.fake_worker()
+        self.script(ENTER, "5", ENTER, ENTER, arm_from_window_a, ENTER, "c", "y", "x", "q")
+        with mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        self.popen.assert_not_called()
+        self.assertFalse(self.state_path.exists())
 
 
 class SpawnWorkerTests(AppTestCase):
-    def test_command_environment_and_detach_flags(self):
+    def test_command_environment_and_hidden_spawn_flags(self):
         self.fake_worker(pid=4321)
         schedule = make_schedule(action=PowerActionType.RESTART, schedule_id="sp-1", seconds_from_now=300)
         storage.save_state(schedule)
         self.app.spawn_worker(schedule)
         args, kwargs = self.popen.call_args
         cmd = args[0]
-        self.assertEqual(cmd[0], sys.executable)
         self.assertEqual(cmd[1:3], ["-m", "smart_power.worker"])
         for flag, value in (("--schedule-id", "sp-1"), ("--action", "restart"),
                             ("--target", schedule.target_time_iso), ("--mode", "relative")):
@@ -207,11 +354,28 @@ class SpawnWorkerTests(AppTestCase):
         src_dir = os.path.join(str(app_module._project_root()), "src")
         self.assertTrue(kwargs["env"]["PYTHONPATH"].startswith(src_dir))
         self.assertEqual(kwargs["cwd"], str(app_module._project_root()))
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+        self.assertTrue(kwargs["close_fds"])
         if os.name == "nt":
             flags = kwargs["creationflags"]
-            self.assertTrue(flags & subprocess.DETACHED_PROCESS)
             self.assertTrue(flags & subprocess.CREATE_NO_WINDOW)
+            self.assertTrue(flags & subprocess.CREATE_NEW_PROCESS_GROUP)
+            self.assertFalse(flags & subprocess.DETACHED_PROCESS)
         self.assertEqual(storage.load_state().worker_pid, 4321)
+
+    def test_prefers_pythonw_when_present_and_falls_back_to_sys_executable(self):
+        self.fake_worker(pid=4321)
+        schedule = make_schedule(schedule_id="sp-pyw", seconds_from_now=300)
+        storage.save_state(schedule)
+        if os.name == "nt":
+            with mock.patch.object(app_module.Path, "exists", return_value=True):
+                self.app.spawn_worker(schedule)
+            self.assertTrue(self.popen.call_args.args[0][0].lower().endswith("pythonw.exe"))
+            with mock.patch.object(app_module.Path, "exists", return_value=False):
+                self.app.spawn_worker(schedule)
+            self.assertEqual(self.popen.call_args.args[0][0], sys.executable)
 
     def test_existing_pythonpath_is_preserved(self):
         self.fake_worker()
@@ -236,9 +400,9 @@ class ReattachTests(AppTestCase):
     def test_live_schedule_skips_wizard_and_shows_countdown(self):
         storage.save_state(make_schedule(action=PowerActionType.LOCK, seconds_from_now=125, pid=self.live_pid()))
         self.script("q")
-        with mock.patch.object(self.app, "wizard", side_effect=AssertionError("wizard shown")):
-            self.assertEqual(self.app.run(), 0)
+        self.assertEqual(self.app.run(), 0)
         self.assertIn("Lock Session", self.text)
+        self.assertNotIn("Schedule with relative duration", self.text)
         self.assertTrue(self.state_path.exists())
 
     def test_countdown_reflects_remaining_time_after_reopen(self):
@@ -261,6 +425,19 @@ class ReattachTests(AppTestCase):
         self.app.run()
         self.assertIn("GRACE PERIOD", self.text)
 
+    def test_failed_schedule_from_previous_worker_is_reported_on_reopen_then_opens_main_menu(self):
+        storage.save_state(make_schedule(
+            pid=dead_pid(),
+            status=ScheduleStatus.FAILED,
+            error_message="Background worker stopped unexpectedly: disk fault",
+        ))
+        self.script("x", "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertIn("disk fault", self.text)
+        self.assertIn("Log file:", self.text)
+        self.assertIn("Schedule with relative duration", self.text)
+        self.assertFalse(self.state_path.exists())
+
 
 class CancellationTests(AppTestCase):
     def arm_live(self, action=PowerActionType.SHUTDOWN):
@@ -275,21 +452,27 @@ class CancellationTests(AppTestCase):
             result = self.app.run()
         return pid, run, result
 
-    def test_cancel_requires_second_confirmation_and_cleans_up(self):
-        pid, run, result = self.run_cancel_script("c", "y", "x")
+    def test_cancel_requires_second_confirmation_and_returns_to_main_menu(self):
+        pid, run, result = self.run_cancel_script("c", "y", "x", "q")
         self.assertEqual(result, 0)
+        self.assertEqual(self._keys, [])
         self.assertFalse(self.state_path.exists())
         self.assertIn("cancelled successfully", self.text.lower())
+        self.assertIn("Schedule with relative duration", self.text)
         killed = [call.args[0] for call in run.call_args_list]
         self.assertTrue(any(str(pid) in cmd and "taskkill" in cmd[0].lower() for cmd in killed), killed)
+        if os.name == "nt":
+            taskkill_calls = [c for c in run.call_args_list if "taskkill" in c.args[0][0].lower()]
+            self.assertEqual(taskkill_calls[0].kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
 
     def test_cancel_sends_os_abort_for_shutdown(self):
         with mock.patch.object(registry.get("shutdown"), "abort") as abort:
-            self.run_cancel_script("c", "y", "x")
+            self.run_cancel_script("c", "y", "x", "q")
         abort.assert_called_once()
 
     def test_escape_opens_the_same_confirmation(self):
-        _, _, result = self.run_cancel_script(ESC, ENTER, "x")
+        _, _, result = self.run_cancel_script(ESC, ENTER, "x", "q")
+        self.assertEqual(result, 0)
         self.assertFalse(self.state_path.exists())
 
     def test_declining_keeps_schedule_and_worker(self):
@@ -301,6 +484,16 @@ class CancellationTests(AppTestCase):
                 run.assert_not_called()
                 self.assertIn("Cancel the scheduled shutdown", self.text)
 
+    def test_repeated_cancel_declines_do_not_recurse(self):
+        keys = []
+        for _ in range(30):
+            keys.extend(["c", "n"])
+        keys.append("q")
+        _, run, result = self.run_cancel_script(*keys)
+        self.assertEqual(result, 0)
+        self.assertEqual(storage.load_state().status, ScheduleStatus.ARMED)
+        run.assert_not_called()
+
     def test_accidental_keys_never_cancel(self):
         _, run, _ = self.run_cancel_script("y", ENTER, "n", UP, " ", "q")
         self.assertEqual(storage.load_state().status, ScheduleStatus.ARMED)
@@ -311,6 +504,98 @@ class CancellationTests(AppTestCase):
         self.assertEqual(result, 0)
         self.assertTrue(self.state_path.exists())
         run.assert_not_called()
+
+
+class EditFlowTests(AppTestCase):
+    def test_edit_change_time_can_switch_from_relative_to_exact_and_replaces_schedule(self):
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.LOCK, mode=ScheduleMode.RELATIVE,
+                                 seconds_from_now=600, pid=old_pid, schedule_id="orig-1")
+        storage.save_state(original)
+        self.fake_worker(pid=os.getpid())
+        # E -> Change time (0) -> Exact clock time (1) -> 23:59 -> Enter -> Confirm (Enter) -> Q
+        self.script("e", ENTER, DOWN, ENTER, "2", "3", ":", "5", "9", ENTER, ENTER, "q")
+        with mock.patch.object(app_module.subprocess, "run") as run:
+            self.assertEqual(self.app.run(), 0)
+        updated = storage.load_state()
+        self.assertNotEqual(updated.schedule_id, "orig-1")
+        self.assertEqual(updated.action, PowerActionType.LOCK)
+        self.assertEqual(updated.mode, ScheduleMode.EXACT)
+        self.assertEqual((updated.target_datetime.hour, updated.target_datetime.minute), (23, 59))
+        self.assertEqual(self.popen.call_count, 1)
+        killed = [call.args[0] for call in run.call_args_list]
+        self.assertTrue(any(str(old_pid) in cmd for cmd in killed), killed)
+
+    def test_edit_change_action_keeps_target_time(self):
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.SHUTDOWN, mode=ScheduleMode.RELATIVE,
+                                 seconds_from_now=600, pid=old_pid, schedule_id="orig-2")
+        storage.save_state(original)
+        self.fake_worker(pid=os.getpid())
+        # E -> Change power action (1) -> Sleep (index 2) -> Confirm (Enter) -> Q
+        self.script("e", DOWN, ENTER, DOWN, DOWN, ENTER, ENTER, "q")
+        with mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        updated = storage.load_state()
+        self.assertNotEqual(updated.schedule_id, "orig-2")
+        self.assertEqual(updated.action, PowerActionType.SLEEP)
+        self.assertEqual(updated.target_time_iso, original.target_time_iso)
+
+    def test_aborting_edit_leaves_original_schedule_untouched(self):
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.LOCK, seconds_from_now=600, pid=old_pid, schedule_id="keep-1")
+        storage.save_state(original)
+        self.fake_worker()
+        # E -> Change power action -> Select Restart -> Review -> Esc -> Esc -> Esc -> Q
+        self.script("e", DOWN, ENTER, DOWN, ENTER, ESC, ESC, ESC, "q")
+        self.assertEqual(self.app.run(), 0)
+        self.popen.assert_not_called()
+        kept = storage.load_state()
+        self.assertEqual(kept.schedule_id, "keep-1")
+        self.assertEqual(kept.action, PowerActionType.LOCK)
+
+    def test_original_schedule_finishing_mid_edit_aborts_edit_and_returns_to_main_menu(self):
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.LOCK, seconds_from_now=600, pid=old_pid, schedule_id="orig-exp")
+        storage.save_state(original)
+
+        def finish_original():
+            s = storage.load_state()
+            s.status = ScheduleStatus.COMPLETED
+            storage.save_state(s)
+
+        self.fake_worker()
+        # Enter Edit -> Change power action -> Review -> original finishes while on Review -> auto-returns to Main Menu -> Q
+        self.script("e", DOWN, ENTER, DOWN, ENTER, finish_original, "q")
+        self.assertEqual(self.app.run(), 0)
+        self.popen.assert_not_called()
+        self.assertFalse(self.state_path.exists())
+        self.assertIn("Schedule with relative duration", self.text)
+
+    def test_original_schedule_finishing_at_confirm_blocks_stale_edit(self):
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.LOCK, seconds_from_now=600, pid=old_pid, schedule_id="orig-cfm")
+        storage.save_state(original)
+
+        self.fake_worker()
+        # Enter Edit -> Change power action -> Review -> on Confirm key, original already finished -> aborts to Main Menu -> Q
+        def confirm_after_finish(timeout=0.1):
+            if not self._keys:
+                raise ScriptEnded()
+            item = self._keys.pop(0)
+            if item == "FINISH_AND_ENTER":
+                s = storage.load_state()
+                s.status = ScheduleStatus.COMPLETED
+                storage.save_state(s)
+                return ENTER
+            return item
+
+        self._keys = ["e", DOWN, ENTER, DOWN, ENTER, "FINISH_AND_ENTER", "q"]
+        with mock.patch.object(app_module, "_read_key", side_effect=confirm_after_finish):
+            self.assertEqual(self.app.run(), 0)
+        self.popen.assert_not_called()
+        self.assertFalse(self.state_path.exists())
+        self.assertIn("Schedule with relative duration", self.text)
 
 
 class ScheduleEndTests(AppTestCase):
@@ -327,29 +612,34 @@ class ScheduleEndTests(AppTestCase):
         self.script(*keys)
         return self.app.run()
 
-    def test_overdue_wakeup_is_reported_to_the_user(self):
+    def test_overdue_wakeup_is_reported_and_returns_to_main_menu(self):
         message = "Cancelled because the system woke up after the scheduled time."
-        self.start("", self.finish_with(ScheduleStatus.EXPIRED_SLEEP, message), "x")
+        self.assertEqual(self.start("", self.finish_with(ScheduleStatus.EXPIRED_SLEEP, message), "x", "q"), 0)
         self.assertIn(message, self.text)
+        self.assertIn("Schedule with relative duration", self.text)
         self.assertFalse(self.state_path.exists())
 
-    def test_failure_message_is_shown(self):
-        self.start(self.finish_with(ScheduleStatus.FAILED, "Shutdown failed: Access is denied."), "x")
+    def test_failure_message_is_shown_with_log_path_and_returns_to_main_menu(self):
+        self.assertEqual(self.start(self.finish_with(ScheduleStatus.FAILED, "Shutdown failed: Access is denied."), "x", "q"), 0)
         self.assertIn("Access is denied", self.text)
+        self.assertIn("Log file:", self.text)
+        self.assertIn("Schedule with relative duration", self.text)
         self.assertFalse(self.state_path.exists())
 
-    def test_completed_schedule_is_cleaned_up(self):
-        self.start(self.finish_with(ScheduleStatus.COMPLETED), "x")
+    def test_completed_schedule_is_cleaned_up_and_returns_to_main_menu(self):
+        self.assertEqual(self.start(self.finish_with(ScheduleStatus.COMPLETED), "x", "q"), 0)
         self.assertIn("completed", self.text.lower())
+        self.assertIn("Schedule with relative duration", self.text)
         self.assertFalse(self.state_path.exists())
 
-    def test_external_cancellation_is_noticed_and_reported(self):
-        self.start(storage.clear_state, "x")
+    def test_external_cancellation_is_noticed_and_returns_to_main_menu(self):
+        self.assertEqual(self.start(storage.clear_state, "x", "q"), 0)
         self.assertIn("no active schedule", self.text.lower())
+        self.assertIn("Schedule with relative duration", self.text)
 
     def test_other_schedule_replacing_ours_ends_the_view(self):
         replace = lambda: storage.save_state(make_schedule(schedule_id="different", seconds_from_now=600))
-        self.start(replace, "x")
+        self.assertEqual(self.start(replace, "x", "q"), 0)
         self.assertIn("no active schedule", self.text.lower())
 
 
@@ -359,6 +649,7 @@ class CrashSafetyTests(AppTestCase):
         with mock.patch.object(app_module.storage, "prune_stale_state", side_effect=RuntimeError("kaput")):
             self.assertEqual(self.app.run(), 1)
         self.assertIn("kaput", self.text)
+        self.assertIn("Log file:", self.text)
         self.assertNotIn("Traceback", self.text)
 
     def test_keyboard_interrupt_exits_quietly(self):
@@ -367,7 +658,7 @@ class CrashSafetyTests(AppTestCase):
 
     def test_worker_crash_during_cancel_does_not_crash_the_tui(self):
         storage.save_state(make_schedule(seconds_from_now=600, pid=self.live_pid()))
-        self.script("c", "y", "x")
+        self.script("c", "y", "x", "q")
         with mock.patch.object(app_module.subprocess, "run", side_effect=OSError("taskkill missing")), \
                 mock.patch.object(registry.get("shutdown"), "abort", side_effect=OSError("abort failed")):
             self.assertEqual(self.app.run(), 0)

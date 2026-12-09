@@ -1,6 +1,7 @@
 """Wall-clock timing helpers for Smart Power schedules."""
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
@@ -65,10 +66,14 @@ def is_overdue(target: datetime, now: Optional[datetime] = None,
 
 
 def format_countdown(total_seconds: float) -> str:
-    clamped = max(0, int(total_seconds))
+    clamped = math.ceil(max(0.0, total_seconds))
     hours, rest = divmod(clamped, 3600)
     minutes, seconds = divmod(rest, 60)
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
+def format_clock_time(target: datetime) -> str:
+    return target.strftime("%I:%M %p")
 
 
 def format_target(target: datetime) -> str:

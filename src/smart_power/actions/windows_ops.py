@@ -17,8 +17,11 @@ def dry_run_enabled(explicit: bool = False) -> bool:
 def _run(argv: list[str], dry_run: bool, what: str) -> ActionResult:
     if dry_run_enabled(dry_run):
         return ActionResult(True, f"DRY RUN: {' '.join(argv)}")
+    run_kwargs = {"capture_output": True, "text": True, "timeout": 30, "check": False}
+    if os.name == "nt":
+        run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        completed = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
+        completed = subprocess.run(argv, **run_kwargs)
     except FileNotFoundError as exc:
         return ActionResult(False, f"{what} failed: executable not found ({exc}).")
     except subprocess.TimeoutExpired:
@@ -113,8 +116,11 @@ class _ShutdownAction:
         return True, ""
 
     def execute(self, force: bool = False, dry_run: bool = False) -> ActionResult:
+        cmd = shutdown_command(force)
+        if dry_run_enabled(dry_run):
+            return _run(cmd, True, "Shutdown")
         _enable_shutdown_privilege()
-        return _run(shutdown_command(force), dry_run, "Shutdown")
+        return _run(cmd, False, "Shutdown")
 
     def abort(self, dry_run: bool = False) -> ActionResult:
         return _run(abort_command(), dry_run, "Shutdown abort")
@@ -131,8 +137,11 @@ class _RestartAction:
         return True, ""
 
     def execute(self, force: bool = False, dry_run: bool = False) -> ActionResult:
+        cmd = restart_command(force)
+        if dry_run_enabled(dry_run):
+            return _run(cmd, True, "Restart")
         _enable_shutdown_privilege()
-        return _run(restart_command(force), dry_run, "Restart")
+        return _run(cmd, False, "Restart")
 
     def abort(self, dry_run: bool = False) -> ActionResult:
         return _run(abort_command(), dry_run, "Restart abort")

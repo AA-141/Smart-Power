@@ -55,10 +55,13 @@ class DryRunTests(unittest.TestCase):
 
     def test_env_var_enables_dry_run(self):
         with mock.patch.dict(os.environ, {"SMART_POWER_DRY_RUN": "1"}), \
-                mock.patch.object(windows_ops.subprocess, "run") as run:
+                mock.patch.object(windows_ops.subprocess, "run") as run, \
+                mock.patch.object(windows_ops, "_enable_shutdown_privilege") as privilege:
             self.assertTrue(SHUTDOWN_ACTION.execute().success)
+            self.assertTrue(RESTART_ACTION.execute().success)
             self.assertTrue(SHUTDOWN_ACTION.abort().success)
             run.assert_not_called()
+            privilege.assert_not_called()
 
     def test_env_var_other_values_do_not_enable_dry_run(self):
         for value in ("", "0", "true", "yes"):
@@ -88,6 +91,8 @@ class RunTranslationTests(unittest.TestCase):
         self.assertEqual(argv, shutdown_command(False))
         self.assertFalse(run.call_args.kwargs.get("shell", False))
         self.assertIn("timeout", run.call_args.kwargs)
+        if os.name == "nt":
+            self.assertEqual(run.call_args.kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
 
     def test_known_block_messages_are_flagged_blocked(self):
         for text in ("This app is preventing shutdown", "unsaved documents", "The operation did not complete"):

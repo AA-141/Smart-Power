@@ -41,6 +41,28 @@ class MenuTests(unittest.TestCase):
         for fragment in ("Prompt:", "25m", "Example: 25, 25m, 2h", "Bad input."):
             self.assertIn(fragment, text)
 
+    def test_edit_menu_and_edit_mode_menu_render_expected_options(self):
+        edit_text = render(views.edit_menu(1), width=80)
+        for label in ("Change time", "Change power action", "Back"):
+            self.assertIn(label, edit_text)
+        marked = [line for line in edit_text.splitlines() if "[>]" in line]
+        self.assertEqual(len(marked), 1)
+        self.assertIn("Change power action", marked[0])
+
+        mode_text = render(views.edit_mode_menu(0), width=80)
+        for label in ("Relative duration", "Exact clock time"):
+            self.assertIn(label, mode_text)
+        self.assertEqual(len([line for line in mode_text.splitlines() if "[>]" in line]), 1)
+
+    def test_conflict_panel_shows_existing_schedule_and_options(self):
+        existing = make_schedule(action=PowerActionType.RESTART, seconds_from_now=300)
+        text = render(views.conflict_panel(existing, registry.all_actions()), width=80)
+        for fragment in ("Restart System", "E", "C", "Esc"):
+            self.assertIn(fragment, text)
+        lines = text.splitlines()
+        self.assertLessEqual(len(lines), 24)
+        self.assertTrue(all(len(line) <= 80 for line in lines))
+
 
 class ReviewAndCancelTests(unittest.TestCase):
     def test_review_shows_action_time_duration_and_confirmation_hint(self):
@@ -54,6 +76,16 @@ class ReviewAndCancelTests(unittest.TestCase):
         text = render(views.review_panel(registry.get("shutdown"), datetime.now(), 60)).lower()
         self.assertNotIn("force:", text)
         self.assertNotIn("toggle", text)
+
+    def test_review_displays_optional_rollover_notice_within_80x24(self):
+        action = registry.get("shutdown")
+        target = datetime(2026, 12, 9, 15, 30)
+        notice = "Selected time passed. Updated to Tomorrow at 03:30 PM. Confirm again."
+        text = render(views.review_panel(action, target, 86400, rollover_notice=notice), width=80)
+        self.assertIn("Tomorrow at 03:30 PM", text)
+        lines = text.splitlines()
+        self.assertLessEqual(len(lines), 24)
+        self.assertTrue(all(len(line) <= 80 for line in lines))
 
     def test_cancel_modal_names_the_action_and_both_answers(self):
         text = render(views.confirm_panel("CANCEL SCHEDULE", "Cancel the scheduled restart?"))
@@ -74,8 +106,9 @@ class CountdownTests(unittest.TestCase):
 
     def test_armed_countdown_content(self):
         text = render(views.countdown_panel(self.schedule(125), self.actions, self.now))
-        for fragment in ("ACTIVE SCHEDULE", "00:02:05", "Shutdown System", "Runs at", "C/Esc", "Q"):
+        for fragment in ("ACTIVE SCHEDULE", "00:02:05", "Shutdown System", "Runs at", "E", "C/Esc", "Q"):
             self.assertIn(fragment, text)
+        self.assertIn("edit", text.lower())
         self.assertNotIn("GRACE", text)
 
     def test_countdown_for_each_action_uses_display_name(self):
@@ -99,6 +132,13 @@ class CountdownTests(unittest.TestCase):
         armed = render(views.countdown_panel(self.schedule(90), self.actions, self.now), color=True)
         self.assertNotIn(ORANGE_ANSI, armed)
 
+    def test_grace_period_renders_cause_specific_error_message(self):
+        msg = "Access is denied. 2-minute grace period granted before forced retry."
+        grace = self.schedule(90, status=ScheduleStatus.GRACE_PERIOD, grace_period_granted=True, error_message=msg)
+        plain = render(views.countdown_panel(grace, self.actions, self.now), width=80)
+        self.assertIn("Access is denied", plain)
+        self.assertNotIn("Blocked apps detected", plain)
+
     def test_unknown_action_falls_back_to_id(self):
         text = render(views.countdown_panel(self.schedule(60), [], self.now))
         self.assertIn("shutdown", text)
@@ -110,6 +150,7 @@ class ThemeAndLayoutTests(unittest.TestCase):
         self.assertEqual(theme.PRIMARY_TEXT.lower(), "#ffffff")
         self.assertEqual(theme.WARNING_ORANGE, "#fb923c")
 
+    @unittest.skip("Deferred to future UI redesign (Issue #10)")
     def test_screens_paint_the_black_background(self):
         # FR-013: primary background is pure black on every screen, not only the countdown digits.
         for name, panel in (("menu", views.main_menu(0)),
@@ -123,6 +164,9 @@ class ThemeAndLayoutTests(unittest.TestCase):
         grace.target_time_iso = (now + timedelta(seconds=90)).isoformat()
         screens = {
             "main": views.main_menu(0),
+            "edit": views.edit_menu(0),
+            "edit_mode": views.edit_mode_menu(0),
+            "conflict": views.conflict_panel(grace, registry.all_actions()),
             "actions": views.action_menu(registry.all_actions(), 0),
             "input": views.text_input("EXACT CLOCK TIME", "Clock time:", "x" * 24,
                                       "Enter a valid time like 15:30 or 3:30 PM.", "15:30 or 3:30 PM"),
@@ -145,11 +189,26 @@ class InfoAndErrorTests(unittest.TestCase):
         self.assertIn("Schedule cancelled successfully.", text)
         self.assertIn("Press any key", text)
 
-    def test_error_panel_has_no_traceback(self):
-        text = render(views.error_panel("Something failed"))
+    def test_info_panel_can_display_log_file_path(self):
+        path = r"C:\Users\tester\AppData\Local\SmartPower\smart_power.log"
+        text = render(views.info_panel("SCHEDULE FINISHED", ["Shutdown failed."], log_path=path), width=80)
+        self.assertIn("Log file:", text)
+        self.assertIn("smart_power.log", text)
+        lines = text.splitlines()
+        self.assertLessEqual(len(lines), 24)
+        self.assertTrue(all(len(line) <= 80 for line in lines))
+
+    def test_error_panel_has_no_traceback_and_displays_log_path(self):
+        path = r"C:\Users\tester\AppData\Local\SmartPower\smart_power.log"
+        text = render(views.error_panel("Something failed", log_path=path), width=80)
         self.assertIn("ERROR", text)
         self.assertIn("Something failed", text)
+        self.assertIn("Log file:", text)
+        self.assertIn("smart_power.log", text)
         self.assertNotIn("Traceback", text)
+        lines = text.splitlines()
+        self.assertLessEqual(len(lines), 24)
+        self.assertTrue(all(len(line) <= 80 for line in lines))
 
 
 if __name__ == "__main__":

@@ -73,6 +73,28 @@ class PersistenceTests(IsolatedStateTestCase):
         self.state_path.write_bytes(b"\xff\xfe\xfa not utf8")
         self.assertIsNone(storage.load_state())
 
+    def test_transient_permission_error_retries_and_succeeds(self):
+        schedule = make_schedule(schedule_id="retry-ok")
+        storage.save_state(schedule)
+        raw = self.state_path.read_text(encoding="utf-8")
+        attempts = {"n": 0}
+
+        def flaky_read(self_path, encoding="utf-8"):
+            attempts["n"] += 1
+            if attempts["n"] < 3:
+                raise PermissionError("transient replace lock")
+            return raw
+
+        with mock.patch.object(Path, "read_text", flaky_read):
+            loaded = storage.load_state()
+        self.assertEqual(loaded, schedule)
+        self.assertEqual(attempts["n"], 3)
+
+    def test_persistent_permission_error_returns_none_cleanly(self):
+        storage.save_state(make_schedule())
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError("locked")):
+            self.assertIsNone(storage.load_state())
+
     def test_unparseable_target_time_does_not_crash_loader(self):
         payload = {**make_schedule().to_dict(), "target_time_iso": "not-a-date"}
         self.state_path.write_text(json.dumps(payload), encoding="utf-8")
@@ -132,7 +154,8 @@ class ProcessLivenessTests(unittest.TestCase):
             "time.sleep(0.5)\n"
             "alive = storage.process_is_running(child.pid)\n"
             "child.kill(); child.wait()\n"
-            "sys.exit(0 if alive else 7)\n"
+            "dead = storage.process_is_running(child.pid)\n"
+            "sys.exit(0 if (alive and not dead) else 7)\n"
         )
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

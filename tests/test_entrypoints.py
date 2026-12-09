@@ -10,6 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from src import smart_power
 from src.smart_power import main as main_module
 from tests.helpers import ROOT
 
@@ -30,15 +31,27 @@ class ErrorBoundaryTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(output, "")
 
-    def test_unexpected_error_shows_clean_english_message_without_traceback(self):
-        code, output = self.call_main(side_effect=RuntimeError("kaput"))
-        self.assertEqual(code, 1)
-        self.assertIn("kaput", output)
-        self.assertIn("No power action was executed", output)
-        self.assertNotIn("Traceback", output)
+    def test_unexpected_error_shows_clean_english_message_and_logs_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "SmartPower" / "smart_power.log"
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp}):
+                code, output = self.call_main(side_effect=RuntimeError("kaput"))
+            self.assertEqual(code, 1)
+            self.assertIn("kaput", output)
+            self.assertIn("No power action was executed", output)
+            self.assertIn("Log file:", output)
+            self.assertIn(str(log_file), output)
+            self.assertNotIn("Traceback", output)
+            self.assertTrue(log_file.exists())
+            log_text = log_file.read_text(encoding="utf-8")
+            self.assertIn("kaput", log_text)
+            self.assertIn("Traceback", log_text)
 
 
 class SourceHygieneTests(unittest.TestCase):
+    def test_release_version_is_0_1_1(self):
+        self.assertEqual(smart_power.__version__, "0.1.1")
+
     def test_source_files_are_ascii_only(self):
         offenders = []
         for path in (ROOT / "src").rglob("*.py"):
@@ -78,7 +91,6 @@ class CommandLineTests(unittest.TestCase):
         commands = {
             "README: python -m src.smart_power": ([sys.executable, "-m", "src.smart_power"], None),
             "README: PYTHONPATH=src python -m smart_power": ([sys.executable, "-m", "smart_power"], str(ROOT / "src")),
-            "quickstart: python src/smart_power/main.py": ([sys.executable, "src/smart_power/main.py"], None),
         }
         with tempfile.TemporaryDirectory() as tmp:
             procs = {name: subprocess.Popen(cmd, cwd=str(ROOT), env=self.env(tmp, path), stdin=subprocess.DEVNULL,

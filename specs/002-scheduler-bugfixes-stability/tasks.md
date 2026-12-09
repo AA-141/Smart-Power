@@ -30,8 +30,8 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 **Purpose**: Confirm baseline test harness isolation and preserve `ActiveSchedule` v1 schema compatibility
 
-- [ ] T001 Add isolated temporary `LOCALAPPDATA` / diagnostic log path helper for tests in `tests/helpers.py`
-- [ ] T002 [P] Verify `ActiveSchedule` schema v1 serialization and validation compatibility in `src/smart_power/core/models.py` for `ActiveSchedule.version`, `ActiveSchedule.schedule_id`, `ActiveSchedule.action`, `ActiveSchedule.mode`, `ActiveSchedule.target_time_iso`, `ActiveSchedule.created_at_iso`, `ActiveSchedule.status`, `ActiveSchedule.grace_period_granted`, `ActiveSchedule.original_target_iso`, `ActiveSchedule.worker_pid`, and `ActiveSchedule.error_message` per `specs/002-scheduler-bugfixes-stability/data-model.md`
+- [X] T001 Add isolated temporary `LOCALAPPDATA` / diagnostic log path helper for tests in `tests/helpers.py`
+- [X] T002 [P] Verify `ActiveSchedule` schema v1 serialization and validation compatibility in `src/smart_power/core/models.py` for `ActiveSchedule.version`, `ActiveSchedule.schedule_id`, `ActiveSchedule.action`, `ActiveSchedule.mode`, `ActiveSchedule.target_time_iso`, `ActiveSchedule.created_at_iso`, `ActiveSchedule.status`, `ActiveSchedule.grace_period_granted`, `ActiveSchedule.original_target_iso`, `ActiveSchedule.worker_pid`, and `ActiveSchedule.error_message` per `specs/002-scheduler-bugfixes-stability/data-model.md`
 
 ---
 
@@ -41,9 +41,9 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T003 Create unit tests for rotating diagnostic logging (`default_log_path`, `log_exception`, `log_error`, UTF-8 rotating file under `LOCALAPPDATA` with home fallback) in `tests/test_logging_utils.py`
-- [ ] T004 Implement stdlib rotating diagnostic logger (`default_log_path`, `log_exception`, `log_error`, 512 KB max / 2 backups at `%LOCALAPPDATA%\SmartPower\smart_power.log`) in `src/smart_power/core/logging_utils.py` per `specs/002-scheduler-bugfixes-stability/data-model.md` and `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
-- [ ] T005 Update `error_panel()` and failure `info_panel()` rendering to display `Log file: <path>` cleanly within 80x24 width in `src/smart_power/tui/views.py` and add unit tests in `tests/test_tui_views.py`
+- [X] T003 Create unit tests for rotating diagnostic logging (`default_log_path`, `log_exception`, `log_error`, UTF-8 rotating file under `LOCALAPPDATA` with home fallback) in `tests/test_logging_utils.py`
+- [X] T004 Implement stdlib rotating diagnostic logger (`default_log_path`, `log_exception`, `log_error`, 512 KB max / 2 backups at `%LOCALAPPDATA%\SmartPower\smart_power.log`) in `src/smart_power/core/logging_utils.py` per `specs/002-scheduler-bugfixes-stability/data-model.md` and `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
+- [X] T005 Update `error_panel()` and failure `info_panel()` rendering to display `Log file: <path>` cleanly within 80x24 width in `src/smart_power/tui/views.py` and add unit tests in `tests/test_tui_views.py`
 
 **Checkpoint**: Foundation ready — user story implementation can now begin
 
@@ -59,15 +59,15 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 > **NOTE: Write/update these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T006 [P] [US1] Add/update isolated Win32 `ctypes.wintypes` process-liveness tests (verifying live subprocess PID without `rich` pre-loaded and dead/invalid PIDs) in `tests/test_storage.py`
-- [ ] T007 [P] [US1] Add hidden worker spawn tests asserting `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, absence of `DETACHED_PROCESS`, `DEVNULL` stdin/stdout/stderr, `close_fds=True`, and `pythonw.exe` preference when present in `tests/test_tui_app.py`
-- [ ] T008 [P] [US1] Add worker crash-boundary tests confirming unhandled exceptions log to `smart_power.log`, set schedule status to `FAILED` with clear English `error_message`, and return non-zero exit code in `tests/test_worker_flow.py`
+- [X] T006 [P] [US1] Add/update isolated Win32 `ctypes.wintypes` process-liveness tests (verifying live subprocess PID without `rich` pre-loaded and dead/invalid PIDs) in `tests/test_storage.py`
+- [X] T007 [P] [US1] Add hidden worker spawn tests asserting `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, absence of `DETACHED_PROCESS`, `DEVNULL` stdin/stdout/stderr, `close_fds=True`, and `pythonw.exe` preference when present in `tests/test_tui_app.py`
+- [X] T008 [P] [US1] Add worker crash-boundary tests confirming unhandled exceptions log to `smart_power.log`, set schedule status to `FAILED` with clear English `error_message`, and return non-zero exit code in `tests/test_worker_flow.py`
 
 ### Implementation for User Story 1
 
-- [ ] T009 [P] [US1] Fix `process_is_running()` in `src/smart_power/core/storage.py` with explicit `import ctypes.wintypes` and typed 64-bit Win32 `argtypes`/`restype` for `OpenProcess`, `GetExitCodeProcess`, and `CloseHandle` validating `ActiveSchedule.worker_pid` per `specs/002-scheduler-bugfixes-stability/data-model.md`
-- [ ] T010 [P] [US1] Add top-level crash boundary in `worker_main()` in `src/smart_power/worker.py` to log unexpected exceptions via `logging_utils.log_exception`, update `ActiveSchedule.status` to `FAILED` and `ActiveSchedule.error_message` per `specs/002-scheduler-bugfixes-stability/data-model.md`, persist state, and exit non-zero
-- [ ] T011 [US1] Update `spawn_worker()` and `cancel_schedule()` in `src/smart_power/tui/app.py` and child `subprocess.run()` calls in `src/smart_power/actions/windows_ops.py` to execute invisibly on Windows (`pythonw.exe` preference, `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, `DEVNULL` stdio, `close_fds=True`, `CREATE_NO_WINDOW` on `shutdown.exe`/`taskkill`) per `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
+- [X] T009 [P] [US1] Fix `process_is_running()` in `src/smart_power/core/storage.py` with explicit `import ctypes.wintypes` and typed 64-bit Win32 `argtypes`/`restype` for `OpenProcess`, `GetExitCodeProcess`, and `CloseHandle` validating `ActiveSchedule.worker_pid` per `specs/002-scheduler-bugfixes-stability/data-model.md`
+- [X] T010 [P] [US1] Add top-level crash boundary in `worker_main()` in `src/smart_power/worker.py` to log unexpected exceptions via `logging_utils.log_exception`, update `ActiveSchedule.status` to `FAILED` and `ActiveSchedule.error_message` per `specs/002-scheduler-bugfixes-stability/data-model.md`, persist state, and exit non-zero
+- [X] T011 [US1] Update `spawn_worker()` and `cancel_schedule()` in `src/smart_power/tui/app.py` and child `subprocess.run()` calls in `src/smart_power/actions/windows_ops.py` to execute invisibly on Windows (`pythonw.exe` preference, `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, `DEVNULL` stdio, `close_fds=True`, `CREATE_NO_WINDOW` on `shutdown.exe`/`taskkill`) per `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
 
 **Checkpoint**: User Story 1 (MVP) is independently functional and verifiable
 
@@ -81,15 +81,15 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T012 [P] [US2] Add pure rendering tests for `edit_menu()`, `edit_mode_menu()`, `conflict_panel()`, and updated Active Countdown key hints (`E` Edit, `C/Esc` Cancel, `Q` Hide) within 80x24 bounds in `tests/test_tui_views.py`
-- [ ] T013 [P] [US2] Add state-machine navigation tests covering step-by-step `Esc` back (Review -> Action -> Time -> Main Menu), inline invalid time editing (`FR-018`), non-recursive cancel decline, post-cancel/post-finish return to Main Menu, Edit menu flows (`Change time` with Relative/Exact switch, `Change power action`, abort preserving existing timer, and auto-return to Main Menu if original schedule finishes/expires mid-edit), explicit exit paths (`Exit`/`Q`/`Esc`/`Ctrl+C`), and two-window duplicate conflict guard in `tests/test_tui_app.py`
+- [X] T012 [P] [US2] Add pure rendering tests for `edit_menu()`, `edit_mode_menu()`, `conflict_panel()`, and updated Active Countdown key hints (`E` Edit, `C/Esc` Cancel, `Q` Hide) within 80x24 bounds in `tests/test_tui_views.py`
+- [X] T013 [P] [US2] Add state-machine navigation tests covering step-by-step `Esc` back (Review -> Action -> Time -> Main Menu), inline invalid time editing (`FR-018`), non-recursive cancel decline, post-cancel/post-finish return to Main Menu, Edit menu flows (`Change time` with Relative/Exact switch, `Change power action`, abort preserving existing timer, and auto-return to Main Menu if original schedule finishes/expires mid-edit), explicit exit paths (`Exit`/`Q`/`Esc`/`Ctrl+C`), and two-window duplicate conflict guard in `tests/test_tui_app.py`
 
 ### Implementation for User Story 2
 
-- [ ] T014 [P] [US2] Implement `edit_menu()`, `edit_mode_menu()`, `conflict_panel()`, and updated Active Countdown hints in `src/smart_power/tui/views.py` per `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
-- [ ] T015 [US2] Define `Screen` enum (`Screen.MAIN_MENU`, `Screen.EDIT_MENU`, `Screen.EDIT_MODE_SELECT`, `Screen.TIME_INPUT`, `Screen.ACTION_SELECT`, `Screen.REVIEW`, `Screen.CONFLICT`, `Screen.ACTIVE`, `Screen.CONFIRM_CANCEL`, `Screen.EXIT`) and `PendingScheduleDraft` (`PendingScheduleDraft.mode`, `PendingScheduleDraft.duration_seconds`, `PendingScheduleDraft.exact_target`, `PendingScheduleDraft.action`, `PendingScheduleDraft.editing_schedule_id`, `PendingScheduleDraft.edit_kind`, `PendingScheduleDraft.rollover_notice`) in `src/smart_power/tui/app.py` per `specs/002-scheduler-bugfixes-stability/data-model.md`
-- [ ] T016 [US2] Rewrite `SmartPowerApp` in `src/smart_power/tui/app.py` into a flat, non-recursive `Screen` state-machine loop implementing the complete TUI key contract (removing dead `confirm_cancel` variable and recursive `active_loop()` calls, preserving inline Time Input editing on error, and returning to `Screen.MAIN_MENU` after cancellation or schedule completion/failure acknowledgment)
-- [ ] T017 [US2] Implement pre-confirmation live-state re-check (`storage.prune_stale_state()`), `Screen.CONFLICT` handling, and mid-edit expiration guard in `src/smart_power/tui/app.py`: block duplicate schedules across concurrent windows (routing to Edit/Cancel/View), automatically abort Edit and return to `Screen.MAIN_MENU` (clearing finished state) whenever `PendingScheduleDraft.editing_schedule_id` is no longer live during any Edit screen or at Confirm, and cleanly replace `ActiveSchedule.schedule_id` and previous worker when a valid edit is confirmed per `specs/002-scheduler-bugfixes-stability/data-model.md`
+- [X] T014 [P] [US2] Implement `edit_menu()`, `edit_mode_menu()`, `conflict_panel()`, and updated Active Countdown hints in `src/smart_power/tui/views.py` per `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
+- [X] T015 [US2] Define `Screen` enum (`Screen.MAIN_MENU`, `Screen.EDIT_MENU`, `Screen.EDIT_MODE_SELECT`, `Screen.TIME_INPUT`, `Screen.ACTION_SELECT`, `Screen.REVIEW`, `Screen.CONFLICT`, `Screen.ACTIVE`, `Screen.CONFIRM_CANCEL`, `Screen.EXIT`) and `PendingScheduleDraft` (`PendingScheduleDraft.mode`, `PendingScheduleDraft.duration_seconds`, `PendingScheduleDraft.exact_target`, `PendingScheduleDraft.action`, `PendingScheduleDraft.editing_schedule_id`, `PendingScheduleDraft.edit_kind`, `PendingScheduleDraft.rollover_notice`) in `src/smart_power/tui/app.py` per `specs/002-scheduler-bugfixes-stability/data-model.md`
+- [X] T016 [US2] Rewrite `SmartPowerApp` in `src/smart_power/tui/app.py` into a flat, non-recursive `Screen` state-machine loop implementing the complete TUI key contract (removing dead `confirm_cancel` variable and recursive `active_loop()` calls, preserving inline Time Input editing on error, and returning to `Screen.MAIN_MENU` after cancellation or schedule completion/failure acknowledgment)
+- [X] T017 [US2] Implement pre-confirmation live-state re-check (`storage.prune_stale_state()`), `Screen.CONFLICT` handling, and mid-edit expiration guard in `src/smart_power/tui/app.py`: block duplicate schedules across concurrent windows (routing to Edit/Cancel/View), automatically abort Edit and return to `Screen.MAIN_MENU` (clearing finished state) whenever `PendingScheduleDraft.editing_schedule_id` is no longer live during any Edit screen or at Confirm, and cleanly replace `ActiveSchedule.schedule_id` and previous worker when a valid edit is confirmed per `specs/002-scheduler-bugfixes-stability/data-model.md`
 
 **Checkpoint**: User Stories 1 and 2 both work independently with zero navigation regressions
 
@@ -103,15 +103,15 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T018 [P] [US3] Add unit tests for `format_clock_time()` (`03:30 PM`) and `math.ceil` `format_countdown()` boundary values (`1500.0`, `1499.1`, `0.2`, `0.0`, `-5.0`) in `tests/test_timing.py`
-- [ ] T019 [P] [US3] Add tests for deferred relative-duration anchoring at Confirm, `Tomorrow at [Time]` initial rollover message, Review exact-time expiry rollover requiring second confirm, and zero-skip `Live(auto_refresh=False)` second-change redraws in `tests/test_tui_app.py` and `tests/test_tui_views.py`
+- [X] T018 [P] [US3] Add unit tests for `format_clock_time()` (`03:30 PM`) and `math.ceil` `format_countdown()` boundary values (`1500.0`, `1499.1`, `0.2`, `0.0`, `-5.0`) in `tests/test_timing.py`
+- [X] T019 [P] [US3] Add tests for deferred relative-duration anchoring at Confirm, `Tomorrow at [Time]` initial rollover message, Review exact-time expiry rollover requiring second confirm, and zero-skip `Live(auto_refresh=False)` second-change redraws in `tests/test_tui_app.py` and `tests/test_tui_views.py`
 
 ### Implementation for User Story 3
 
-- [ ] T020 [P] [US3] Add `format_clock_time()` and update `format_countdown()` to use `math.ceil(max(0.0, total_seconds))` in `src/smart_power/core/timing.py` per `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
-- [ ] T021 [P] [US3] Update `review_panel()` in `src/smart_power/tui/views.py` to display optional `PendingScheduleDraft.rollover_notice` (per `specs/002-scheduler-bugfixes-stability/data-model.md`) and full requested relative duration cleanly
-- [ ] T022 [US3] Update `Screen.TIME_INPUT` and `Screen.REVIEW` handlers in `src/smart_power/tui/app.py` to keep `PendingScheduleDraft.duration_seconds` unanchored until Confirm (computing `ActiveSchedule.target_time_iso` and `ActiveSchedule.created_at_iso` at final confirmation per `specs/002-scheduler-bugfixes-stability/data-model.md`), format initial rollover notices as `Tomorrow at [Time]`, and roll expired `PendingScheduleDraft.exact_target` forward to tomorrow on Review with a second confirmation prompt
-- [ ] T023 [US3] Update `Screen.ACTIVE` countdown loop in `src/smart_power/tui/app.py` to use `Live(..., auto_refresh=False)` with short non-blocking key polling (~0.08s) and explicit `live.update(..., refresh=True)` only when displayed whole seconds or `ActiveSchedule.status` changes
+- [X] T020 [P] [US3] Add `format_clock_time()` and update `format_countdown()` to use `math.ceil(max(0.0, total_seconds))` in `src/smart_power/core/timing.py` per `specs/002-scheduler-bugfixes-stability/contracts/navigation-and-worker-contracts.md`
+- [X] T021 [P] [US3] Update `review_panel()` in `src/smart_power/tui/views.py` to display optional `PendingScheduleDraft.rollover_notice` (per `specs/002-scheduler-bugfixes-stability/data-model.md`) and full requested relative duration cleanly
+- [X] T022 [US3] Update `Screen.TIME_INPUT` and `Screen.REVIEW` handlers in `src/smart_power/tui/app.py` to keep `PendingScheduleDraft.duration_seconds` unanchored until Confirm (computing `ActiveSchedule.target_time_iso` and `ActiveSchedule.created_at_iso` at final confirmation per `specs/002-scheduler-bugfixes-stability/data-model.md`), format initial rollover notices as `Tomorrow at [Time]`, and roll expired `PendingScheduleDraft.exact_target` forward to tomorrow on Review with a second confirmation prompt
+- [X] T023 [US3] Update `Screen.ACTIVE` countdown loop in `src/smart_power/tui/app.py` to use `Live(..., auto_refresh=False)` with short non-blocking key polling (~0.08s) and explicit `live.update(..., refresh=True)` only when displayed whole seconds or `ActiveSchedule.status` changes
 
 **Checkpoint**: User Stories 1, 2, and 3 are independently verified
 
@@ -125,13 +125,13 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T024 [P] [US4] Add/update tests for blocked vs. non-blocking destructive failures (verifying distinct cause-specific grace messages, +120s extension, forced retry execution, and final `COMPLETED` / `FAILED` + log recording even under `SMART_POWER_DRY_RUN=1` with mocked actions) in `tests/test_worker_flow.py`
-- [ ] T025 [P] [US4] Add view test confirming `countdown_panel()` displays `ActiveSchedule.error_message` dynamically during `GRACE_PERIOD` (showing non-blocking error text instead of hardcoded "Blocked apps detected") in `tests/test_tui_views.py`
+- [X] T024 [P] [US4] Add/update tests for blocked vs. non-blocking destructive failures (verifying distinct cause-specific grace messages, +120s extension, forced retry execution, and final `COMPLETED` / `FAILED` + log recording even under `SMART_POWER_DRY_RUN=1` with mocked actions) in `tests/test_worker_flow.py`
+- [X] T025 [P] [US4] Add view test confirming `countdown_panel()` displays `ActiveSchedule.error_message` dynamically during `GRACE_PERIOD` (showing non-blocking error text instead of hardcoded "Blocked apps detected") in `tests/test_tui_views.py`
 
 ### Implementation for User Story 4
 
-- [ ] T026 [US4] Update destructive-action execution in `src/smart_power/worker.py` to check `if first.success:` uniformly (removing the separate dry-run bypass), populate cause-specific `ActiveSchedule.error_message`, `ActiveSchedule.grace_period_granted`, `ActiveSchedule.original_target_iso`, `ActiveSchedule.target_time_iso`, and `ActiveSchedule.status` per `specs/002-scheduler-bugfixes-stability/data-model.md`, and log final forced-retry failures via `logging_utils.log_error`
-- [ ] T027 [US4] Update `countdown_panel()` in `src/smart_power/tui/views.py` to render `ActiveSchedule.error_message` (per `specs/002-scheduler-bugfixes-stability/data-model.md`) during `GRACE_PERIOD`, falling back to a default grace-period notice only when empty
+- [X] T026 [US4] Update destructive-action execution in `src/smart_power/worker.py` to check `if first.success:` uniformly (removing the separate dry-run bypass), populate cause-specific `ActiveSchedule.error_message`, `ActiveSchedule.grace_period_granted`, `ActiveSchedule.original_target_iso`, `ActiveSchedule.target_time_iso`, and `ActiveSchedule.status` per `specs/002-scheduler-bugfixes-stability/data-model.md`, and log final forced-retry failures via `logging_utils.log_error`
+- [X] T027 [US4] Update `countdown_panel()` in `src/smart_power/tui/views.py` to render `ActiveSchedule.error_message` (per `specs/002-scheduler-bugfixes-stability/data-model.md`) during `GRACE_PERIOD`, falling back to a default grace-period notice only when empty
 
 **Checkpoint**: User Stories 1 through 4 are independently verified
 
@@ -145,15 +145,15 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T028 [P] [US5] Add/verify dry-run isolation tests asserting `_enable_shutdown_privilege()` is never invoked when `dry_run` is enabled for Shutdown and Restart in `tests/test_actions.py`
-- [ ] T029 [P] [US5] Add/verify invalid UTF-8 byte sequence handling and transient `PermissionError` retry tolerance tests for `load_state()` in `tests/test_storage.py`
-- [ ] T030 [P] [US5] Add/verify top-level error boundary tests confirming `main()` prints clean English error + `Log file: <path>`, omits `"Traceback"`, and writes full traceback to `smart_power.log` in `tests/test_entrypoints.py`
+- [X] T028 [P] [US5] Add/verify dry-run isolation tests asserting `_enable_shutdown_privilege()` is never invoked when `dry_run` is enabled for Shutdown and Restart in `tests/test_actions.py`
+- [X] T029 [P] [US5] Add/verify invalid UTF-8 byte sequence handling and transient `PermissionError` retry tolerance tests for `load_state()` in `tests/test_storage.py`
+- [X] T030 [P] [US5] Add/verify top-level error boundary tests confirming `main()` prints clean English error + `Log file: <path>`, omits `"Traceback"`, and writes full traceback to `smart_power.log` in `tests/test_entrypoints.py`
 
 ### Implementation for User Story 5
 
-- [ ] T031 [P] [US5] Guard `_ShutdownAction.execute()` and `_RestartAction.execute()` in `src/smart_power/actions/windows_ops.py` so `dry_run_enabled(dry_run)` returns immediately before `_enable_shutdown_privilege()` is called
-- [ ] T032 [P] [US5] Catch `UnicodeDecodeError` and add brief retry tolerance (up to 3 retries with 20ms backoff on transient `PermissionError`) in `load_state()` in `src/smart_power/core/storage.py`
-- [ ] T033 [US5] Replace `traceback.print_exc()` in `src/smart_power/main.py` with `logging_utils.log_exception("main", exc)` and print clean English error + `Log file: <path>`; update `SmartPowerApp.run()` exception boundary in `src/smart_power/tui/app.py` to log and pass log path to `views.error_panel()`
+- [X] T031 [P] [US5] Guard `_ShutdownAction.execute()` and `_RestartAction.execute()` in `src/smart_power/actions/windows_ops.py` so `dry_run_enabled(dry_run)` returns immediately before `_enable_shutdown_privilege()` is called
+- [X] T032 [P] [US5] Catch `UnicodeDecodeError` and add brief retry tolerance (up to 3 retries with 20ms backoff on transient `PermissionError`) in `load_state()` in `src/smart_power/core/storage.py`
+- [X] T033 [US5] Replace `traceback.print_exc()` in `src/smart_power/main.py` with `logging_utils.log_exception("main", exc)` and print clean English error + `Log file: <path>`; update `SmartPowerApp.run()` exception boundary in `src/smart_power/tui/app.py` to log and pass log path to `views.error_panel()`
 
 **Checkpoint**: All 5 user stories are independently functional and verified
 
@@ -163,9 +163,9 @@ description: "Actionable, dependency-ordered task list for Core Scheduler Bugfix
 
 **Purpose**: Align out-of-scope legacy tests, verify code hygiene, and run end-to-end verification
 
-- [ ] T034 [P] Audit all test files under `tests/` after implementation to fix any stale assertions or add missing test files/cases: remove obsolete `quickstart: python src/smart_power/main.py` case in `tests/test_entrypoints.py` (Issue #9 already resolved in `quickstart.md`) and mark `test_screens_paint_the_black_background` in `tests/test_tui_views.py` with `@unittest.skip("Deferred to future UI redesign (Issue #10)")`
-- [ ] T035 Verify pure ASCII compliance (`SourceHygieneTests`), PEP 8 formatting, type annotations, zero new third-party dependencies, and minimal diff discipline across `src/smart_power/`
-- [ ] T036 Run full automated verification suite (`$env:SMART_POWER_DRY_RUN="1"; python -m unittest discover tests -v`) and validate end-to-end scenarios in `specs/002-scheduler-bugfixes-stability/quickstart.md`
+- [X] T034 [P] Audit all test files under `tests/` after implementation to fix any stale assertions or add missing test files/cases: remove obsolete `quickstart: python src/smart_power/main.py` case in `tests/test_entrypoints.py` (Issue #9 already resolved in `quickstart.md`) and mark `test_screens_paint_the_black_background` in `tests/test_tui_views.py` with `@unittest.skip("Deferred to future UI redesign (Issue #10)")`
+- [X] T035 Verify pure ASCII compliance (`SourceHygieneTests`), PEP 8 formatting, type annotations, zero new third-party dependencies, and minimal diff discipline across `src/smart_power/`
+- [X] T036 Run full automated verification suite (`$env:SMART_POWER_DRY_RUN="1"; python -m unittest discover tests -v`) and validate end-to-end scenarios in `specs/002-scheduler-bugfixes-stability/quickstart.md`
 
 ---
 

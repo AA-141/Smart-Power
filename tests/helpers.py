@@ -39,15 +39,23 @@ def dead_pid() -> int:
 
 
 class IsolatedStateTestCase(unittest.TestCase):
-    """Redirects the default state path to a temp dir and forces dry-run."""
+    """Redirects state and diagnostic log paths to temp dirs and forces dry-run."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.state_path = Path(self._tmp.name) / "state.json"
+        state_dir = Path(self._tmp.name) / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        self.state_path = state_dir / "state.json"
+        self.local_app_data = Path(self._tmp.name) / "localappdata"
+        self.local_app_data.mkdir(parents=True, exist_ok=True)
+        self.log_path = self.local_app_data / "SmartPower" / "smart_power.log"
         patcher = mock.patch.object(storage, "default_state_path", return_value=self.state_path)
         patcher.start()
         self.addCleanup(patcher.stop)
-        env = mock.patch.dict(os.environ, {"SMART_POWER_DRY_RUN": "1"})
+        env = mock.patch.dict(os.environ, {
+            "SMART_POWER_DRY_RUN": "1",
+            "LOCALAPPDATA": str(self.local_app_data),
+        })
         env.start()
         self.addCleanup(env.stop)

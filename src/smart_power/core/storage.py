@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -22,11 +23,20 @@ def default_state_path() -> Path:
 
 def load_state(path: Optional[Path] = None) -> Optional[ActiveSchedule]:
     state_path = Path(path) if path else default_state_path()
-    try:
-        raw = state_path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    except OSError:
+    raw: Optional[str] = None
+    for attempt in range(3):
+        try:
+            raw = state_path.read_text(encoding="utf-8")
+            break
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if attempt == 2:
+                return None
+            time.sleep(0.02)
+        except (OSError, UnicodeDecodeError):
+            return None
+    if raw is None:
         return None
     try:
         payload = json.loads(raw)
@@ -81,17 +91,30 @@ def process_is_running(pid: Optional[int]) -> bool:
     if os.name == "nt":
         try:
             import ctypes
+            from ctypes import wintypes
+
             PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-            handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid_int)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            open_process = kernel32.OpenProcess
+            open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            open_process.restype = wintypes.HANDLE
+            get_exit_code = kernel32.GetExitCodeProcess
+            get_exit_code.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            get_exit_code.restype = wintypes.BOOL
+            close_handle = kernel32.CloseHandle
+            close_handle.argtypes = [wintypes.HANDLE]
+            close_handle.restype = wintypes.BOOL
+
+            handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid_int)
             if not handle:
                 return False
             try:
-                code = ctypes.wintypes.DWORD()
-                ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-                # ponytail: STILL_ACTIVE (259) only; full creation-time validation if PID reuse bites.
+                code = wintypes.DWORD()
+                ok = get_exit_code(handle, ctypes.byref(code))
+                # shortcut: STILL_ACTIVE (259) only, add process creation-time check if PID reuse bites.
                 return bool(ok) and code.value == 259
             finally:
-                ctypes.windll.kernel32.CloseHandle(handle)
+                close_handle(handle)
         except Exception:
             # Conservative fallback: if the state file claims the current process, trust it.
             return pid_int == os.getpid()
