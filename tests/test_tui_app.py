@@ -597,6 +597,66 @@ class EditFlowTests(AppTestCase):
         self.assertFalse(self.state_path.exists())
         self.assertIn("Schedule with relative duration", self.text)
 
+    def test_backing_out_of_change_time_then_choosing_change_action_preserves_target_time(self):
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.LOCK, mode=ScheduleMode.RELATIVE,
+                                 seconds_from_now=600, pid=old_pid, schedule_id="orig-sw-1")
+        storage.save_state(original)
+        self.fake_worker(pid=os.getpid())
+        # E -> Change time -> Relative -> Esc -> Esc -> Change power action -> Restart -> Confirm -> Q
+        self.script("e", ENTER, ENTER, ESC, ESC, DOWN, ENTER, DOWN, ENTER, ENTER, "q")
+        with mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        updated = storage.load_state()
+        self.assertNotEqual(updated.schedule_id, "orig-sw-1")
+        self.assertEqual(updated.action, PowerActionType.RESTART)
+        self.assertEqual(updated.target_time_iso, original.target_time_iso)
+        self.assertEqual(self.popen.call_count, 1)
+        self.assertNotIn("0 seconds", self.text)
+
+    def test_backing_out_of_change_action_then_choosing_change_time_preserves_original_action(self):
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.LOCK, mode=ScheduleMode.RELATIVE,
+                                 seconds_from_now=600, pid=old_pid, schedule_id="orig-sw-2")
+        storage.save_state(original)
+        self.fake_worker(pid=os.getpid())
+        # E -> Change power action -> Shutdown (Review) -> Esc -> Esc -> Change time -> Relative -> 10 -> Confirm -> Q
+        self.script("e", DOWN, ENTER, ENTER, ESC, ESC, UP, ENTER, ENTER, "1", "0", ENTER, ENTER, "q")
+        with mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        updated = storage.load_state()
+        self.assertNotEqual(updated.schedule_id, "orig-sw-2")
+        self.assertEqual(updated.action, PowerActionType.LOCK)
+        self.assertEqual(self.popen.call_count, 1)
+
+    def test_edit_action_at_zero_while_original_still_live_returns_to_active_not_main_menu(self):
+        clock = [datetime(2026, 12, 10, 16, 0, 50)]
+
+        def advance_past_target():
+            clock[0] = datetime(2026, 12, 10, 16, 1, 5)
+
+        class FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.LOCK, mode=ScheduleMode.RELATIVE,
+                                 pid=old_pid, schedule_id="orig-live-zero")
+        original.target_time_iso = datetime(2026, 12, 10, 16, 1, 0).isoformat(timespec="seconds")
+        original.created_at_iso = datetime(2026, 12, 10, 15, 55, 0).isoformat(timespec="seconds")
+        storage.save_state(original)
+        self.fake_worker()
+        # E -> Change power action -> Sleep -> Review -> clock passes target while original stays ARMED -> Enter -> back to ACTIVE -> Q
+        self.script("e", DOWN, ENTER, DOWN, DOWN, ENTER, advance_past_target, ENTER, "q")
+        with mock.patch.object(app_module, "datetime", FakeDateTime):
+            self.assertEqual(self.app.run(), 0)
+        self.popen.assert_not_called()
+        kept = storage.load_state()
+        self.assertEqual(kept.schedule_id, "orig-live-zero")
+        self.assertEqual(kept.action, PowerActionType.LOCK)
+        self.assertNotIn("Schedule with relative duration", self.text)
+
 
 class ScheduleEndTests(AppTestCase):
     def finish_with(self, status, message=None):
@@ -695,6 +755,10 @@ class ReadKeyTests(unittest.TestCase):
 
     def test_timeout_returns_empty_string(self):
         self.assertEqual(self.read(), "")
+
+    def test_ctrl_c_byte_raises_keyboard_interrupt(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self.read("\x03")
 
 
 if __name__ == "__main__":

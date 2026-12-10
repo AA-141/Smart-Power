@@ -57,6 +57,13 @@ class ModelTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 ActiveSchedule.from_dict(payload)
 
+    def test_from_dict_rejects_malformed_iso_timestamps(self):
+        for key, bad in (("target_time_iso", "not-a-date"), ("created_at_iso", "2026-99-99T99:99:99")):
+            payload = make_schedule().to_dict()
+            payload[key] = bad
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ActiveSchedule.from_dict(payload)
+
     def test_from_dict_defaults_for_optional_keys(self):
         payload = make_schedule().to_dict()
         for key in ("mode", "status", "grace_period_granted", "original_target_iso", "worker_pid", "error_message"):

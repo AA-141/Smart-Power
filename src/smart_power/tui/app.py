@@ -72,6 +72,8 @@ def _read_key(timeout: float = 0.1) -> str:
     while time.time() < end:
         if msvcrt.kbhit():
             ch = msvcrt.getwch()
+            if ch == "\x03":
+                raise KeyboardInterrupt
             if ch in ("\x00", "\xe0"):
                 extra = msvcrt.getwch()
                 mapping = {"H": "UP", "P": "DOWN", "K": "LEFT", "M": "RIGHT"}
@@ -167,10 +169,14 @@ class SmartPowerApp:
                         screen = Screen.MAIN_MENU
                         continue
                     if edit_index == 0:
+                        if active is not None:
+                            draft = self._start_edit_draft(active)
                         draft.edit_kind = "time"
                         edit_mode_index = 0 if draft.mode == ScheduleMode.RELATIVE else 1
                         screen = Screen.EDIT_MODE_SELECT
                     elif edit_index == 1:
+                        if active is not None:
+                            draft = self._start_edit_draft(active)
                         draft.edit_kind = "action"
                         action_index = 0
                         screen = Screen.ACTION_SELECT
@@ -349,8 +355,9 @@ class SmartPowerApp:
                         final_target = draft.exact_target or now
                         if final_target <= now:
                             if draft.editing_schedule_id is not None and draft.edit_kind == "action":
-                                draft, active = None, None
-                                screen = Screen.MAIN_MENU
+                                draft = None
+                                active = live_existing
+                                screen = Screen.ACTIVE
                                 continue
                             while final_target <= now:
                                 final_target += timedelta(days=1)

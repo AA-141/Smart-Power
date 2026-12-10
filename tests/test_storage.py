@@ -95,13 +95,12 @@ class PersistenceTests(IsolatedStateTestCase):
         with mock.patch.object(Path, "read_text", side_effect=PermissionError("locked")):
             self.assertIsNone(storage.load_state())
 
-    def test_unparseable_target_time_does_not_crash_loader(self):
-        payload = {**make_schedule().to_dict(), "target_time_iso": "not-a-date"}
-        self.state_path.write_text(json.dumps(payload), encoding="utf-8")
-        schedule = storage.load_state()
-        if schedule is not None:
-            with self.assertRaises(ValueError):
-                schedule.target_datetime
+    def test_unparseable_iso_timestamps_return_none_safely(self):
+        for field in ("target_time_iso", "created_at_iso"):
+            with self.subTest(field=field):
+                payload = {**make_schedule().to_dict(), field: "not-a-date"}
+                self.state_path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assertIsNone(storage.load_state())
 
     def test_clear_state(self):
         storage.save_state(make_schedule())

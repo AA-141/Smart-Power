@@ -77,12 +77,16 @@ class ActiveSchedule:
 
     @classmethod
     def from_dict(cls, payload: dict) -> "ActiveSchedule":
+        target_time_iso = str(payload["target_time_iso"])
+        created_at_iso = str(payload["created_at_iso"])
+        datetime.fromisoformat(target_time_iso)
+        datetime.fromisoformat(created_at_iso)
         return cls(
             schedule_id=str(payload["schedule_id"]),
             action=PowerActionType(str(payload["action"])),
             mode=ScheduleMode(str(payload.get("mode", ScheduleMode.RELATIVE.value))),
-            target_time_iso=str(payload["target_time_iso"]),
-            created_at_iso=str(payload["created_at_iso"]),
+            target_time_iso=target_time_iso,
+            created_at_iso=created_at_iso,
             status=ScheduleStatus(str(payload.get("status", ScheduleStatus.ARMED.value))),
             grace_period_granted=bool(payload.get("grace_period_granted", False)),
             original_target_iso=payload.get("original_target_iso"),
