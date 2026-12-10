@@ -242,3 +242,12 @@ T010: Add worker crash boundary in src/smart_power/worker.py
 - Every task includes exact file paths and cites `data-model.md` for all constrained entity fields.
 - Verify new/updated tests fail before implementing each story, then pass with `SMART_POWER_DRY_RUN=1`.
 - Do NOT introduce new third-party dependencies or modify out-of-scope UI theme styling (Issue #10).
+
+
+---
+
+## Phase 9: Convergence
+
+- [ ] T037 Handle Windows `msvcrt.getwch()` `Ctrl+C` byte (`\x03`) by raising `KeyboardInterrupt` inside `_read_key()` in `src/smart_power/tui/app.py` and add a unit test in `tests/test_tui_app.py` per FR-009 / contracts/navigation-and-worker-contracts.md (partial)
+- [ ] T038 Reset `PendingScheduleDraft` from the active schedule when choosing `Change time` or `Change power action` in `Screen.EDIT_MENU` in `src/smart_power/tui/app.py` so backing out of one edit branch and choosing the other preserves the original target time and action, and ensure `Screen.REVIEW` confirm during edit-action returns to `Screen.ACTIVE` (never `Screen.MAIN_MENU`) if `final_target <= now` while the original schedule is still live; add regression tests for both in `tests/test_tui_app.py` per FR-010 / US2/AC4 / contracts/navigation-and-worker-contracts.md (partial)
+- [ ] T039 Validate ISO-8601 `target_time_iso` and `created_at_iso` in `ActiveSchedule.from_dict()` in `src/smart_power/core/models.py` so corrupted timestamps in `state.json` cause `storage.load_state()` to return `None` safely instead of raising later, and add unit tests in `tests/test_models.py` and `tests/test_storage.py` per FR-005 / Constitution V (partial)

@@ -16,7 +16,7 @@
 | `ACTION_SELECT` | `UP`/`DOWN`, `ENTER` | Store `action` -> `REVIEW` |
 | `ACTION_SELECT` | `ESC` | Create flow -> `TIME_INPUT`; Edit-action flow -> `EDIT_MENU` |
 | `REVIEW` | `ESC`, `N` | Create flow -> `ACTION_SELECT`; Edit-time -> `TIME_INPUT`; Edit-action -> `ACTION_SELECT` |
-| `REVIEW` | `ENTER`, `Y` | 1) If editing and original `editing_schedule_id` is no longer live: abort edit, clear finished state -> `MAIN_MENU`. 2) If Relative: anchor `target = now + duration_seconds`. 3) If Exact and `target <= now`: roll `target += 1 day`, show `Tomorrow at [Time]` rollover notice on `REVIEW`, require second confirm. 4) If create and live schedule exists: go to `CONFLICT`. 5) If edit: replace existing worker/schedule atomically. 6) Save state, spawn hidden worker -> `ACTIVE`. |
+| `REVIEW` | `ENTER`, `Y` | 1) If editing and original `editing_schedule_id` is no longer live: abort edit, clear finished state -> `MAIN_MENU`. 2) If Relative: anchor `target = now + duration_seconds`. 3) If Exact (create or edit-time) and `target <= now`: roll `target += 1 day`, show `Tomorrow at [Time]` rollover notice on `REVIEW`, require second confirm. 4) If edit-action and `target <= now` while original schedule is still live: abort stale edit without altering schedule -> `ACTIVE`. 5) If create and live schedule exists: go to `CONFLICT`. 6) If edit: replace existing worker/schedule atomically. 7) Save state, spawn hidden worker -> `ACTIVE`. |
 | `CONFLICT` | `E` | Load existing live schedule -> `EDIT_MENU` |
 | `CONFLICT` | `C` | Load existing live schedule -> `CONFIRM_CANCEL` |
 | `CONFLICT` | `ESC`, `V` | Load existing live schedule -> `ACTIVE` |
