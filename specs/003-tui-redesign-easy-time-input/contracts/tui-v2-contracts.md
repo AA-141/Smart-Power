@@ -13,7 +13,7 @@
 | `HOME` | Active | `C`, `c`, `ESC` | Transition -> `CONFIRM_CANCEL` (non-recursive) |
 | `HOME` | Active | `Q`, `q` | Hide/exit TUI (`EXIT`, return code `0`); background worker keeps running |
 | `HOME` | Active ends (`COMPLETED`/`FAILED`/`EXPIRED_SLEEP`/`CANCELLED`) | Any key | Display styled status/failure panel (with `Log file: <path>` on `FAILED`), clear finished state -> Idle `HOME` |
-| `SETUP` | Any focus | `M`, `m` | Switch active tab `RELATIVE` <-> `EXACT` (preserves `action_index`; sets `time_modified=True` if editing; resets `focus` to `QUICK_PRESETS` on `RELATIVE` or `TIME_INPUT` on `EXACT`) |
+| `SETUP` | Any focus | `M`, `m` | Switch active tab `RELATIVE` <-> `EXACT` (preserves `action_index`; sets `time_modified=True` if editing; resets `focus` to `QUICK_PRESETS` on `RELATIVE` or `TIME_INPUT` on `EXACT`; when switching to `EXACT` in create mode, starts with `time_text=""` and placeholder `4 or 16:30` so the user can type immediately without Backspace) |
 | `SETUP` | Any focus | `TAB`, `SPACE` | Advance focus to next active section in cycle: `TAB_BAR -> QUICK_PRESETS (Relative only) -> TIME_INPUT -> SELECTOR (only if active) -> ACTION_LIST -> TAB_BAR` |
 | `SETUP` | Any focus | `SHIFT_TAB` | Move focus backward through the same active section cycle |
 | `SETUP` | Any focus | `ENTER` | Validate current time (`parse_composer_time`). If invalid: display inline error and stay on `SETUP`. If valid: transition -> `REVIEW` (preserving `original_target` if editing with `time_modified=False`) |
@@ -41,7 +41,7 @@
 | `TIME_INPUT` | `:` | Append `:` if not already present and `time_text` has 1–2 digits (no auto-advance!), clear error, set `time_modified=True` |
 | `TIME_INPUT` | `BACKSPACE` | Delete last character of `time_text`, clear error, set `time_modified=True` |
 | `TIME_INPUT` | `RIGHT` | Move focus to `SELECTOR` if `is_selector_active(draft)` is `True` |
-| `TIME_INPUT` | `UP` / `DOWN` | Step numeric value up/down within valid range (e.g., `+1`/`-1` minute or hour; in `H:MM` steps minutes by 1 with hour carry/borrow), set `time_modified=True` |
+| `TIME_INPUT` | `UP` / `DOWN` | Step numeric value up/down within valid range (e.g., `+1`/`-1` minute or hour; in `H:MM` steps minutes by 1 with hour carry/borrow); if `time_text` is empty `""`, initialize to `"1"` (`min`) in `RELATIVE` or the next upcoming whole hour (e.g. `21:00` at `20:24`) in `EXACT`; set `time_modified=True` |
 | `TIME_INPUT` | Any other letter (except `M`) | Ignored without error (`FR-009`) |
 | `SELECTOR` | `UP` / `DOWN` | Toggle `"min"` <-> `"hr"` (Relative) or `"AM"` <-> `"PM"` (Exact, setting `period_touched=True`); set `time_modified=True` |
 | `SELECTOR` | `LEFT` | Move focus back to `TIME_INPUT` |
