@@ -19,8 +19,8 @@
 
 **Purpose**: Prepare version metadata and confirm baseline non-TUI test suite stability before rewriting `src/smart_power/tui/`.
 
-- [ ] T001 Bump `__version__` from `"0.1.1"` to `"0.2.0"` in `src/smart_power/__init__.py` (keep `.specify/memory/constitution.md` untouched)
-- [ ] T002 Verify baseline non-TUI tests (`tests/test_models.py`, `tests/test_storage.py`, `tests/test_timing.py`, `tests/test_actions.py`, `tests/test_logging_utils.py`, `tests/test_worker_flow.py`) pass under `SMART_POWER_DRY_RUN=1` as the `FR-025` invariance guard
+- [X] T001 Bump `__version__` from `"0.1.1"` to `"0.2.0"` in `src/smart_power/__init__.py` (keep `.specify/memory/constitution.md` untouched)
+- [X] T002 Verify baseline non-TUI tests (`tests/test_models.py`, `tests/test_storage.py`, `tests/test_timing.py`, `tests/test_actions.py`, `tests/test_logging_utils.py`, `tests/test_worker_flow.py`) pass under `SMART_POWER_DRY_RUN=1` as the `FR-025` invariance guard
 
 ---
 
@@ -30,11 +30,11 @@
 
 **CRITICAL**: No user story phase can begin until `tui/theme.py` and `tui/components.py` are complete.
 
-- [ ] T003 [P] Write unit tests for preserved palette constants, derived tints, `supports_unicode()`, and Unicode/ASCII glyph tables in `tests/test_tui_components.py`
-- [ ] T004 [P] Write unit tests for `CountdownVisualState`, `big_digits()`, `progress_bar()`, `pulse_indicator()`, and `screen_frame()` (including `80x24` full layout, `160x45` centered scaling, `< 80x24` compact fallback, black `#000000` background, and ASCII fallback) per `data-model.md` (`CountdownVisualState`, `ScreenSize`) in `tests/test_tui_components.py`
-- [ ] T005 Upgrade `src/smart_power/tui/theme.py` preserving all 10 existing palette constants (`BACKGROUND`, `BORDER_BLUE`, `ACCENT_BLUE`, `PRIMARY_TEXT`, `DIM_TEXT`, `TITLE_PURPLE`, `WARNING_ORANGE`, `SUCCESS_GREEN`, `ERROR_RED`, `COUNTDOWN_BIG`), adding derived tints (`SURFACE_BG`, `BORDER_DIM`, `FOCUS_BG`, `MUTED_TEXT`), paired Unicode/ASCII glyph maps using `\uXXXX` escapes (pure 7-bit ASCII source), and `supports_unicode(console)` per `contracts/tui-v2-contracts.md`
-- [ ] T006 Implement `CountdownVisualState`, `countdown_visual_state()`, `big_digits()`, `progress_bar()`, `pulse_indicator()`, and `screen_frame()` in `src/smart_power/tui/components.py` citing `data-model.md` (`CountdownVisualState`, `ScreenSize`) and `contracts/tui-v2-contracts.md` (depends on T005)
-- [ ] T007 Run `python -m unittest tests.test_tui_components -v` under `SMART_POWER_DRY_RUN=1` and verify all foundational component tests pass
+- [X] T003 [P] Write unit tests for preserved palette constants, derived tints, `supports_unicode()`, and Unicode/ASCII glyph tables in `tests/test_tui_components.py`
+- [X] T004 [P] Write unit tests for `CountdownVisualState`, `big_digits()`, `progress_bar()`, `pulse_indicator()`, and `screen_frame()` (including `80x24` full layout, `160x45` centered scaling, `< 80x24` compact fallback, black `#000000` background, and ASCII fallback) per `data-model.md` (`CountdownVisualState`, `ScreenSize`) in `tests/test_tui_components.py`
+- [X] T005 Upgrade `src/smart_power/tui/theme.py` preserving all 10 existing palette constants (`BACKGROUND`, `BORDER_BLUE`, `ACCENT_BLUE`, `PRIMARY_TEXT`, `DIM_TEXT`, `TITLE_PURPLE`, `WARNING_ORANGE`, `SUCCESS_GREEN`, `ERROR_RED`, `COUNTDOWN_BIG`), adding derived tints (`SURFACE_BG`, `BORDER_DIM`, `FOCUS_BG`, `MUTED_TEXT`), paired Unicode/ASCII glyph maps using `\uXXXX` escapes (pure 7-bit ASCII source), and `supports_unicode(console)` per `contracts/tui-v2-contracts.md`
+- [X] T006 Implement `CountdownVisualState`, `countdown_visual_state()`, `big_digits()`, `progress_bar()`, `pulse_indicator()`, and `screen_frame()` in `src/smart_power/tui/components.py` citing `data-model.md` (`CountdownVisualState`, `ScreenSize`) and `contracts/tui-v2-contracts.md` (depends on T005)
+- [X] T007 Run `python -m unittest tests.test_tui_components -v` under `SMART_POWER_DRY_RUN=1` and verify all foundational component tests pass
 
 **Checkpoint**: Shared theme, full-bleed black frame, responsive 80x24 / compact fallback, big digits, progress bar, and pulse primitives are ready.
 
@@ -48,15 +48,15 @@
 
 ### Tests for User Story 1 (TDD First)
 
-- [ ] T008 [P] [US1] Write unit tests in `tests/test_tui_composer.py` covering `QUICK_PRESETS` (`15m`, `30m`, `1h`, `1h 30m`, `2h`), `is_selector_active()`, `parse_composer_time()` for plain relative (`25` + `min`, `2` + `hr`), colon relative (`1:30`, `7:13`, `0:00`, `24:01`, `1:65`), 12h exact (`4`, `9:30` + nearest-future `AM`/`PM`), 24h exact (`0`, `0:15`, `16`, `16:30`, `24:00`), and live rollover preview per `data-model.md` (`QuickPreset`, `ComposerDraft`, `ComposerPreview`)
-- [ ] T009 [P] [US1] Write unit tests in `tests/test_tui_composer.py` covering `handle_composer_key()` for no auto-advance, `Tab`/`Space`/`Shift+Tab` focus cycling (skipping dimmed `SELECTOR` and skipping `QUICK_PRESETS` on `EXACT`), `M` tab switching, digit typed on `QUICK_PRESETS` shifting focus to `TIME_INPUT`, `Left`/`Right` between `TIME_INPUT` and active `SELECTOR`, `Up`/`Down` value stepping and selector toggling, ignored letters (`FR-009`), and `time_modified` tracking per `contracts/tui-v2-contracts.md`
-- [ ] T010 [P] [US1] Write view tests in `tests/test_tui_views.py` for `setup_view()` verifying browser-style `Relative`/`Exact` tabs, `Quick` row rendered above `Duration`, dimmed vs. active selector styling, live preview text, inline error highlight, and iconized destructive/non-destructive power action list
+- [X] T008 [P] [US1] Write unit tests in `tests/test_tui_composer.py` covering `QUICK_PRESETS` (`15m`, `30m`, `1h`, `1h 30m`, `2h`), `is_selector_active()`, `parse_composer_time()` for plain relative (`25` + `min`, `2` + `hr`), colon relative (`1:30`, `7:13`, `0:00`, `24:01`, `1:65`), 12h exact (`4`, `9:30` + nearest-future `AM`/`PM`), 24h exact (`0`, `0:15`, `16`, `16:30`, `24:00`), and live rollover preview per `data-model.md` (`QuickPreset`, `ComposerDraft`, `ComposerPreview`)
+- [X] T009 [P] [US1] Write unit tests in `tests/test_tui_composer.py` covering `handle_composer_key()` for no auto-advance, `Tab`/`Space`/`Shift+Tab` focus cycling (skipping dimmed `SELECTOR` and skipping `QUICK_PRESETS` on `EXACT`), `M` tab switching, digit typed on `QUICK_PRESETS` shifting focus to `TIME_INPUT`, `Left`/`Right` between `TIME_INPUT` and active `SELECTOR`, `Up`/`Down` value stepping and selector toggling, ignored letters (`FR-009`), and `time_modified` tracking per `contracts/tui-v2-contracts.md`
+- [X] T010 [P] [US1] Write view tests in `tests/test_tui_views.py` for `setup_view()` verifying browser-style `Relative`/`Exact` tabs, `Quick` row rendered above `Duration`, dimmed vs. active selector styling, live preview text, inline error highlight, and iconized destructive/non-destructive power action list
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Create `src/smart_power/tui/composer.py` implementing `ComposerFocus` (`TAB_BAR`, `QUICK_PRESETS`, `TIME_INPUT`, `SELECTOR`, `ACTION_LIST`), `QuickPreset` (`QuickPreset.label`, `QuickPreset.seconds`, `QuickPreset.text`, `QuickPreset.unit`), `QUICK_PRESETS`, `ComposerDraft` (`ComposerDraft.mode`, `ComposerDraft.time_text`, `ComposerDraft.unit`, `ComposerDraft.period`, `ComposerDraft.period_touched`, `ComposerDraft.preset_index`, `ComposerDraft.action_index`, `ComposerDraft.focus`, `ComposerDraft.editing_schedule_id`, `ComposerDraft.original_target`, `ComposerDraft.time_modified`, `ComposerDraft.rollover_notice`, `ComposerDraft.error`), and `ComposerPreview` (`ComposerPreview.valid`, `ComposerPreview.selector_active`, `ComposerPreview.effective_period`, `ComposerPreview.duration_seconds`, `ComposerPreview.exact_target`, `ComposerPreview.rolled_over`, `ComposerPreview.preview_text`, `ComposerPreview.error_text`) per `data-model.md`
-- [ ] T012 [US1] Implement `is_selector_active()`, `parse_composer_time()`, `draft_from_schedule()`, and `handle_composer_key()` in `src/smart_power/tui/composer.py` per `data-model.md` validation rules and `contracts/tui-v2-contracts.md` (depends on T011)
-- [ ] T013 [US1] Implement `setup_view()` in `src/smart_power/tui/views.py` using `tui/components.py` and `tui/theme.py` per `FR-001`–`FR-009`, `FR-019`, and `contracts/tui-v2-contracts.md` (depends on T006, T012)
+- [X] T011 [US1] Create `src/smart_power/tui/composer.py` implementing `ComposerFocus` (`TAB_BAR`, `QUICK_PRESETS`, `TIME_INPUT`, `SELECTOR`, `ACTION_LIST`), `QuickPreset` (`QuickPreset.label`, `QuickPreset.seconds`, `QuickPreset.text`, `QuickPreset.unit`), `QUICK_PRESETS`, `ComposerDraft` (`ComposerDraft.mode`, `ComposerDraft.time_text`, `ComposerDraft.unit`, `ComposerDraft.period`, `ComposerDraft.period_touched`, `ComposerDraft.preset_index`, `ComposerDraft.action_index`, `ComposerDraft.focus`, `ComposerDraft.editing_schedule_id`, `ComposerDraft.original_target`, `ComposerDraft.time_modified`, `ComposerDraft.rollover_notice`, `ComposerDraft.error`), and `ComposerPreview` (`ComposerPreview.valid`, `ComposerPreview.selector_active`, `ComposerPreview.effective_period`, `ComposerPreview.duration_seconds`, `ComposerPreview.exact_target`, `ComposerPreview.rolled_over`, `ComposerPreview.preview_text`, `ComposerPreview.error_text`) per `data-model.md`
+- [X] T012 [US1] Implement `is_selector_active()`, `parse_composer_time()`, `draft_from_schedule()`, and `handle_composer_key()` in `src/smart_power/tui/composer.py` per `data-model.md` validation rules and `contracts/tui-v2-contracts.md` (depends on T011)
+- [X] T013 [US1] Implement `setup_view()` in `src/smart_power/tui/views.py` using `tui/components.py` and `tui/theme.py` per `FR-001`–`FR-009`, `FR-019`, and `contracts/tui-v2-contracts.md` (depends on T006, T012)
 
 **Checkpoint**: User Story 1 (`composer.py` + `setup_view()`) passes all unit and view tests independently.
 
@@ -70,13 +70,13 @@
 
 ### Tests for User Story 2 (TDD First)
 
-- [ ] T014 [P] [US2] Write view tests in `tests/test_tui_views.py` for `home_idle_view()` (idle status, `N` New Schedule, `Q` Exit, header clock/version `0.2.0`) and `home_active_view()` across `NORMAL`, `FINAL_MINUTE` (<60s), and `GRACE_PERIOD` (cause-specific message + warning emphasis), verifying big digits, progress bar, pulse indicator, target time, and `E`/`C`/`Q` footer hints
-- [ ] T015 [P] [US2] Write countdown loop tests in `tests/test_tui_app.py` verifying `Live(auto_refresh=False)` redraws on second change and 4 Hz animation tick with zero skipped seconds, low-overhead polling, and clean completion/failure transition back to Idle `HOME`
+- [X] T014 [P] [US2] Write view tests in `tests/test_tui_views.py` for `home_idle_view()` (idle status, `N` New Schedule, `Q` Exit, header clock/version `0.2.0`) and `home_active_view()` across `NORMAL`, `FINAL_MINUTE` (<60s), and `GRACE_PERIOD` (cause-specific message + warning emphasis), verifying big digits, progress bar, pulse indicator, target time, and `E`/`C`/`Q` footer hints
+- [X] T015 [P] [US2] Write countdown loop tests in `tests/test_tui_app.py` verifying `Live(auto_refresh=False)` redraws on second change and 4 Hz animation tick with zero skipped seconds, low-overhead polling, and clean completion/failure transition back to Idle `HOME`
 
 ### Implementation for User Story 2
 
-- [ ] T016 [US2] Implement `home_idle_view()` and `home_active_view()` in `src/smart_power/tui/views.py` using `screen_frame()`, `big_digits()`, `progress_bar()`, and `pulse_indicator()` from `src/smart_power/tui/components.py` per `FR-010`–`FR-017`
-- [ ] T017 [US2] Implement the flicker-free `Live(auto_refresh=False)` active `HOME` countdown loop (4 Hz animation frame tick + `math.ceil` second boundary redraw + `E`/`C`/`ESC`/`Q` keys) in `src/smart_power/tui/app.py` per `FR-010`–`FR-015` and `contracts/tui-v2-contracts.md` (depends on T016)
+- [X] T016 [US2] Implement `home_idle_view()` and `home_active_view()` in `src/smart_power/tui/views.py` using `screen_frame()`, `big_digits()`, `progress_bar()`, and `pulse_indicator()` from `src/smart_power/tui/components.py` per `FR-010`–`FR-017`
+- [X] T017 [US2] Implement the flicker-free `Live(auto_refresh=False)` active `HOME` countdown loop (4 Hz animation frame tick + `math.ceil` second boundary redraw + `E`/`C`/`ESC`/`Q` keys) in `src/smart_power/tui/app.py` per `FR-010`–`FR-015` and `contracts/tui-v2-contracts.md` (depends on T016)
 
 **Checkpoint**: User Stories 1 and 2 are both independently functional and verified.
 
@@ -90,14 +90,14 @@
 
 ### Tests for User Story 3 (TDD First)
 
-- [ ] T018 [P] [US3] Write unit tests in `tests/test_tui_app.py` for `_read_key()` handling `TAB`, `SPACE`, `SHIFT_TAB` (both Win32 `GetKeyState` and `\x1b[Z`), `BACKSPACE`, arrows, `ENTER`, `ESC`, and `"\x03"` -> `KeyboardInterrupt`
-- [ ] T019 [P] [US3] Update and expand integration tests in `tests/test_tui_app.py` for the 3-screen hub (`HOME` -> `SETUP` -> `REVIEW` -> `HOME`): idle shortcuts (`N`/`Q`/`Esc`), `SETUP` `Enter` from any valid section -> `REVIEW`, edit action-only preserving exact `original_target` with live-ticking `REVIEW`, edit time/both replacing worker atomically, `Esc` aborting edit safely, original schedule expiring during `SETUP`/`REVIEW` -> Idle `HOME`, live-schedule zero-remaining edit-action -> Active `HOME`, exact-time rollover re-confirmation, two-window `CONFLICT` (`E`/`C`/`V`/`Esc`), and `CONFIRM_CANCEL` (`Y`/`N`/`Esc`)
+- [X] T018 [P] [US3] Write unit tests in `tests/test_tui_app.py` for `_read_key()` handling `TAB`, `SPACE`, `SHIFT_TAB` (both Win32 `GetKeyState` and `\x1b[Z`), `BACKSPACE`, arrows, `ENTER`, `ESC`, and `"\x03"` -> `KeyboardInterrupt`
+- [X] T019 [P] [US3] Update and expand integration tests in `tests/test_tui_app.py` for the 3-screen hub (`HOME` -> `SETUP` -> `REVIEW` -> `HOME`): idle shortcuts (`N`/`Q`/`Esc`), `SETUP` `Enter` from any valid section -> `REVIEW`, edit action-only preserving exact `original_target` with live-ticking `REVIEW`, edit time/both replacing worker atomically, `Esc` aborting edit safely, original schedule expiring during `SETUP`/`REVIEW` -> Idle `HOME`, live-schedule zero-remaining edit-action -> Active `HOME`, exact-time rollover re-confirmation, two-window `CONFLICT` (`E`/`C`/`V`/`Esc`), and `CONFIRM_CANCEL` (`Y`/`N`/`Esc`)
 
 ### Implementation for User Story 3
 
-- [ ] T020 [US3] Update `_read_key()` in `src/smart_power/tui/app.py` to normalize `TAB`, `SPACE`, `SHIFT_TAB` (via `ctypes` `user32.GetKeyState(0x10)` + `\x1b[Z`), `BACKSPACE`, arrows, `ENTER`, `ESC`, and `"\x03"` -> `KeyboardInterrupt` per `research.md` Section 3
-- [ ] T021 [US3] Rewrite `Screen` enum (`HOME`, `SETUP`, `REVIEW`, `CONFLICT`, `CONFIRM_CANCEL`, `EXIT` per `data-model.md`) and `SmartPowerApp._loop()` in `src/smart_power/tui/app.py` integrating `composer.py` for `SETUP` (create and edit), live-ticking `REVIEW` when `not draft.time_modified`, rollover re-confirmation, edit-expiration guards, `CONFLICT`, and `CONFIRM_CANCEL` per `contracts/tui-v2-contracts.md` (depends on T012, T013, T017, T020)
-- [ ] T022 [US3] Run `python -m unittest tests.test_tui_composer tests.test_tui_app -v` under `SMART_POWER_DRY_RUN=1` and verify all hub and behavioral invariance tests pass
+- [X] T020 [US3] Update `_read_key()` in `src/smart_power/tui/app.py` to normalize `TAB`, `SPACE`, `SHIFT_TAB` (via `ctypes` `user32.GetKeyState(0x10)` + `\x1b[Z`), `BACKSPACE`, arrows, `ENTER`, `ESC`, and `"\x03"` -> `KeyboardInterrupt` per `research.md` Section 3
+- [X] T021 [US3] Rewrite `Screen` enum (`HOME`, `SETUP`, `REVIEW`, `CONFLICT`, `CONFIRM_CANCEL`, `EXIT` per `data-model.md`) and `SmartPowerApp._loop()` in `src/smart_power/tui/app.py` integrating `composer.py` for `SETUP` (create and edit), live-ticking `REVIEW` when `not draft.time_modified`, rollover re-confirmation, edit-expiration guards, `CONFLICT`, and `CONFIRM_CANCEL` per `contracts/tui-v2-contracts.md` (depends on T012, T013, T017, T020)
+- [X] T022 [US3] Run `python -m unittest tests.test_tui_composer tests.test_tui_app -v` under `SMART_POWER_DRY_RUN=1` and verify all hub and behavioral invariance tests pass
 
 **Checkpoint**: Full 3-screen hub and all 0.1.1 behavioral invariants work end-to-end.
 
@@ -111,14 +111,14 @@
 
 ### Tests for User Story 4 (TDD First)
 
-- [ ] T023 [P] [US4] Write/update tests in `tests/test_tui_views.py` for `review_view()`, `conflict_view()`, `confirm_cancel_view()`, `arming_cue_view()`, `status_view()`, and `error_view()` (verifying `Log file: <path>` on error/failure views, rollover notice on `review_view`, and header/footer consistency)
-- [ ] T024 [P] [US4] Un-skip and update `test_screens_paint_the_black_background` plus add `80x24`, `160x45`, `< 80x24` compact fallback, and ASCII-only console rendering tests across all views in `tests/test_tui_views.py`
+- [X] T023 [P] [US4] Write/update tests in `tests/test_tui_views.py` for `review_view()`, `conflict_view()`, `confirm_cancel_view()`, `arming_cue_view()`, `status_view()`, and `error_view()` (verifying `Log file: <path>` on error/failure views, rollover notice on `review_view`, and header/footer consistency)
+- [X] T024 [P] [US4] Un-skip and update `test_screens_paint_the_black_background` plus add `80x24`, `160x45`, `< 80x24` compact fallback, and ASCII-only console rendering tests across all views in `tests/test_tui_views.py`
 
 ### Implementation for User Story 4
 
-- [ ] T025 [US4] Implement `review_view()`, `conflict_view()`, `confirm_cancel_view()`, `arming_cue_view()`, `status_view()`, and `error_view()` in `src/smart_power/tui/views.py` using `screen_frame()` and `theme.py` per `FR-016`, `FR-021`–`FR-024`, and `contracts/tui-v2-contracts.md`
-- [ ] T026 [US4] Wire `arming_cue_view()` (brief `< 1s` non-blocking visual confirmation cue after arming, skippable/fast in tests via configurable `arming_cue_seconds` parameter) and updated secondary views (`review_view`, `conflict_view`, `confirm_cancel_view`, `status_view`, `error_view`) in `src/smart_power/tui/app.py` (depends on T025)
-- [ ] T027 [US4] Run `python -m unittest tests.test_tui_views tests.test_tui_components -v` under `SMART_POWER_DRY_RUN=1` and verify all view, responsive, and black-background tests pass
+- [X] T025 [US4] Implement `review_view()`, `conflict_view()`, `confirm_cancel_view()`, `arming_cue_view()`, `status_view()`, and `error_view()` in `src/smart_power/tui/views.py` using `screen_frame()` and `theme.py` per `FR-016`, `FR-021`–`FR-024`, and `contracts/tui-v2-contracts.md`
+- [X] T026 [US4] Wire `arming_cue_view()` (brief `< 1s` non-blocking visual confirmation cue after arming, skippable/fast in tests via configurable `arming_cue_seconds` parameter) and updated secondary views (`review_view`, `conflict_view`, `confirm_cancel_view`, `status_view`, `error_view`) in `src/smart_power/tui/app.py` (depends on T025)
+- [X] T027 [US4] Run `python -m unittest tests.test_tui_views tests.test_tui_components -v` under `SMART_POWER_DRY_RUN=1` and verify all view, responsive, and black-background tests pass
 
 **Checkpoint**: Every screen shares one cohesive professional design with zero skipped tests.
 
@@ -128,10 +128,10 @@
 
 **Purpose**: Final test-suite audit, version/ASCII hygiene checks, and `FR-025` non-TUI invariance verification.
 
-- [ ] T028 [P] Update version assertion to `"0.2.0"` in `tests/test_entrypoints.py`
-- [ ] T029 Audit all test files in `tests/` (fixing any stale 0.1.1 view/screen imports) and verify via `git status --short` / `git diff --name-only` that `src/smart_power/core/`, `src/smart_power/actions/`, `src/smart_power/worker.py`, and `src/smart_power/main.py` are 100% untouched per `FR-025`
-- [ ] T030 Verify pure 7-bit ASCII source hygiene (`test_source_files_are_ascii_only`) across all new/modified `.py` files in `src/` and `tests/`
-- [ ] T031 Run the full test suite (`$env:SMART_POWER_DRY_RUN = "1"; python -m unittest discover tests -v`) and confirm `0` failures, `0` errors, and `0` skipped tests per `quickstart.md`
+- [X] T028 [P] Update version assertion to `"0.2.0"` in `tests/test_entrypoints.py`
+- [X] T029 Audit all test files in `tests/` (fixing any stale 0.1.1 view/screen imports) and verify via `git status --short` / `git diff --name-only` that `src/smart_power/core/`, `src/smart_power/actions/`, `src/smart_power/worker.py`, and `src/smart_power/main.py` are 100% untouched per `FR-025`
+- [X] T030 Verify pure 7-bit ASCII source hygiene (`test_source_files_are_ascii_only`) across all new/modified `.py` files in `src/` and `tests/`
+- [X] T031 Run the full test suite (`$env:SMART_POWER_DRY_RUN = "1"; python -m unittest discover tests -v`) and confirm `0` failures, `0` errors, and `0` skipped tests per `quickstart.md`
 
 ---
 

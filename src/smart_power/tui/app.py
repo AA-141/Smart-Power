@@ -1,17 +1,17 @@
-"""Interactive TUI controller with synchronous Windows keyboard input."""
+"""Interactive v0.2.0 TUI controller with flat 6-screen hub and animated Home dashboard."""
 from __future__ import annotations
 
+import ctypes
 import math
 import os
 import subprocess
 import sys
 import time
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from rich.console import Console
 from rich.live import Live
@@ -20,36 +20,24 @@ from ..actions import registry
 from ..actions.base import PowerActionHandler
 from ..core import logging_utils, storage, timing
 from ..core.models import ActiveSchedule, PowerActionType, ScheduleMode, ScheduleStatus
-from . import theme, views
+from . import composer, theme, views
+from .composer import ComposerDraft
 
 try:
     import msvcrt
 except ImportError:  # pragma: no cover - non-Windows fallback for tests
     msvcrt = None
 
+VK_SHIFT = 0x10
+
 
 class Screen(Enum):
-    MAIN_MENU = "main_menu"
-    EDIT_MENU = "edit_menu"
-    EDIT_MODE_SELECT = "edit_mode_select"
-    TIME_INPUT = "time_input"
-    ACTION_SELECT = "action_select"
+    HOME = "home"
+    SETUP = "setup"
     REVIEW = "review"
     CONFLICT = "conflict"
-    ACTIVE = "active"
     CONFIRM_CANCEL = "confirm_cancel"
     EXIT = "exit"
-
-
-@dataclass
-class PendingScheduleDraft:
-    mode: ScheduleMode = ScheduleMode.RELATIVE
-    duration_seconds: Optional[float] = None
-    exact_target: Optional[datetime] = None
-    action: Optional[PowerActionHandler] = None
-    editing_schedule_id: Optional[str] = None
-    edit_kind: Optional[str] = None
-    rollover_notice: str = ""
 
 
 def _worker_executable() -> str:
@@ -62,6 +50,15 @@ def _worker_executable() -> str:
 
 def _project_root() -> Path:
     return Path(__file__).resolve().parents[3]
+
+
+def _is_shift_pressed() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        return bool(ctypes.windll.user32.GetKeyState(VK_SHIFT) & 0x8000)
+    except Exception:
+        return False
 
 
 def _read_key(timeout: float = 0.1) -> str:
@@ -80,7 +77,18 @@ def _read_key(timeout: float = 0.1) -> str:
                 return mapping.get(extra, "")
             if ch in ("\r", "\n"):
                 return "ENTER"
+            if ch in ("\x08", "\x7f"):
+                return "BACKSPACE"
+            if ch == " ":
+                return "SPACE"
+            if ch == "\t":
+                return "SHIFT_TAB" if _is_shift_pressed() else "TAB"
             if ch == "\x1b":
+                if msvcrt.kbhit():
+                    nxt = msvcrt.getwch()
+                    if nxt == "[" and msvcrt.kbhit() and msvcrt.getwch() == "Z":
+                        return "SHIFT_TAB"
+                    return ""
                 return "ESC"
             return ch
         time.sleep(0.02)
@@ -88,9 +96,20 @@ def _read_key(timeout: float = 0.1) -> str:
 
 
 class SmartPowerApp:
-    def __init__(self, console: Optional[Console] = None):
+    def __init__(self, console: Optional[Console] = None, arming_cue_seconds: float = 0.6):
         self.console = console or Console()
         self.actions: List[PowerActionHandler] = registry.all_actions()
+        self.arming_cue_seconds = max(0.0, float(arming_cue_seconds))
+
+    def _size(self) -> Tuple[int, int]:
+        return (self.console.width, self.console.height)
+
+    def _unicode(self) -> bool:
+        return theme.supports_unicode(self.console)
+
+    def _render_once(self, renderable) -> None:
+        self.console.clear()
+        self.console.print(renderable)
 
     def run(self) -> int:
         try:
@@ -99,8 +118,15 @@ class SmartPowerApp:
             return 0
         except Exception as exc:
             log_path = logging_utils.log_exception("tui", exc)
-            self.console.print(views.error_panel(f"Unexpected error: {exc}", log_path=log_path))
-            self.console.print("[dim]Press any key to exit.[/dim]")
+            self._render_once(
+                views.error_view(
+                    f"Unexpected error: {exc}",
+                    log_path=log_path,
+                    now=datetime.now(),
+                    console_size=self._size(),
+                    unicode_ok=self._unicode(),
+                )
+            )
             _read_key(timeout=30)
             return 1
 
@@ -108,265 +134,172 @@ class SmartPowerApp:
         existing = storage.prune_stale_state()
         active: Optional[ActiveSchedule] = None
         conflict: Optional[ActiveSchedule] = None
-        draft: Optional[PendingScheduleDraft] = None
+        draft: Optional[ComposerDraft] = None
+        review_duration: Optional[float] = None
+        review_target: Optional[datetime] = None
 
         if existing is not None and existing.is_live:
             active = existing
-            screen = Screen.ACTIVE
-        else:
-            if existing is not None and not existing.is_live:
-                self._show_finished_schedule(existing)
-            screen = Screen.MAIN_MENU
+        elif existing is not None and not existing.is_live:
+            self._show_finished_schedule(existing)
 
-        menu_index = 0
-        edit_index = 0
-        edit_mode_index = 0
-        action_index = 0
-        time_text = ""
-        time_error = ""
+        screen = Screen.HOME
+        idle_index = 0
 
         while screen != Screen.EXIT:
-            if screen == Screen.MAIN_MENU:
-                self.console.clear()
-                self.console.print(views.main_menu(menu_index))
-                key = _read_key(timeout=30)
-                if key in ("q", "Q", "ESC"):
-                    screen = Screen.EXIT
-                elif key == "UP":
-                    menu_index = (menu_index - 1) % 3
-                elif key == "DOWN":
-                    menu_index = (menu_index + 1) % 3
-                elif key == "ENTER":
-                    if menu_index == 2:
+            if screen == Screen.HOME:
+                if active is not None:
+                    screen, active, draft = self._run_active_home(active)
+                else:
+                    self._render_once(
+                        views.home_idle_view(
+                            selected=idle_index,
+                            now=datetime.now(),
+                            console_size=self._size(),
+                            unicode_ok=self._unicode(),
+                        )
+                    )
+                    key = _read_key(timeout=30)
+                    if not key:
+                        continue
+                    key_up = key.upper() if len(key) == 1 else key
+                    if key_up in ("Q", "ESC"):
                         screen = Screen.EXIT
-                    else:
-                        mode = ScheduleMode.RELATIVE if menu_index == 0 else ScheduleMode.EXACT
-                        draft = PendingScheduleDraft(mode=mode)
-                        time_text, time_error = "", ""
-                        action_index = 0
-                        screen = Screen.TIME_INPUT
+                    elif key_up == "N":
+                        draft = ComposerDraft()
+                        screen = Screen.SETUP
+                    elif key == "UP":
+                        idle_index = (idle_index - 1) % 2
+                    elif key == "DOWN":
+                        idle_index = (idle_index + 1) % 2
+                    elif key == "ENTER":
+                        if idle_index == 1:
+                            screen = Screen.EXIT
+                        else:
+                            draft = ComposerDraft()
+                            screen = Screen.SETUP
 
-            elif screen == Screen.EDIT_MENU:
+            elif screen == Screen.SETUP:
+                if draft is None:
+                    screen = Screen.HOME
+                    continue
                 if not self._edit_source_live(draft):
                     draft, active = None, None
-                    screen = Screen.MAIN_MENU
+                    screen = Screen.HOME
                     continue
-                self.console.clear()
-                self.console.print(views.edit_menu(edit_index))
-                key = _read_key(timeout=1.0)
+                now = datetime.now()
+                preview = composer.parse_composer_time(draft, now)
+                self._render_once(
+                    views.setup_view(
+                        draft,
+                        preview,
+                        self.actions,
+                        now=now,
+                        console_size=self._size(),
+                        unicode_ok=self._unicode(),
+                    )
+                )
+                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 60)
                 if not key:
                     continue
-                if key == "ESC":
+                if not self._edit_source_live(draft):
+                    draft, active = None, None
+                    screen = Screen.HOME
+                    continue
+                result = composer.handle_composer_key(draft, key, len(self.actions), datetime.now())
+                if result == "CANCEL":
                     draft = None
-                    screen = Screen.ACTIVE
-                elif key == "UP":
-                    edit_index = (edit_index - 1) % 3
-                elif key == "DOWN":
-                    edit_index = (edit_index + 1) % 3
-                elif key == "ENTER":
-                    if not self._edit_source_live(draft):
-                        draft, active = None, None
-                        screen = Screen.MAIN_MENU
-                        continue
-                    if edit_index == 0:
-                        if active is not None:
-                            draft = self._start_edit_draft(active)
-                        draft.edit_kind = "time"
-                        edit_mode_index = 0 if draft.mode == ScheduleMode.RELATIVE else 1
-                        screen = Screen.EDIT_MODE_SELECT
-                    elif edit_index == 1:
-                        if active is not None:
-                            draft = self._start_edit_draft(active)
-                        draft.edit_kind = "action"
-                        action_index = 0
-                        screen = Screen.ACTION_SELECT
+                    screen = Screen.HOME
+                elif result == "SUBMIT":
+                    submit_now = datetime.now()
+                    submitted = composer.parse_composer_time(draft, submit_now)
+                    if draft.editing_schedule_id is not None and not draft.time_modified:
+                        review_duration = None
+                        review_target = draft.original_target
+                    elif draft.mode == ScheduleMode.RELATIVE:
+                        review_duration = submitted.duration_seconds
+                        review_target = None
                     else:
-                        draft = None
-                        screen = Screen.ACTIVE
-
-            elif screen == Screen.EDIT_MODE_SELECT:
-                if not self._edit_source_live(draft):
-                    draft, active = None, None
-                    screen = Screen.MAIN_MENU
-                    continue
-                self.console.clear()
-                self.console.print(views.edit_mode_menu(edit_mode_index))
-                key = _read_key(timeout=1.0)
-                if not key:
-                    continue
-                if key == "ESC":
-                    screen = Screen.EDIT_MENU
-                elif key == "UP":
-                    edit_mode_index = (edit_mode_index - 1) % 2
-                elif key == "DOWN":
-                    edit_mode_index = (edit_mode_index + 1) % 2
-                elif key == "ENTER":
-                    if not self._edit_source_live(draft):
-                        draft, active = None, None
-                        screen = Screen.MAIN_MENU
-                        continue
-                    draft.mode = ScheduleMode.RELATIVE if edit_mode_index == 0 else ScheduleMode.EXACT
-                    draft.duration_seconds = None
-                    draft.exact_target = None
-                    draft.rollover_notice = ""
-                    time_text, time_error = "", ""
-                    screen = Screen.TIME_INPUT
-
-            elif screen == Screen.TIME_INPUT:
-                if draft is None:
-                    screen = Screen.MAIN_MENU
-                    continue
-                if not self._edit_source_live(draft):
-                    draft, active = None, None
-                    screen = Screen.MAIN_MENU
-                    continue
-                relative = draft.mode == ScheduleMode.RELATIVE
-                title = "RELATIVE DURATION" if relative else "EXACT CLOCK TIME"
-                prompt = "Duration (minutes/hours):" if relative else "Clock time:"
-                example = "25, 25m, 2h" if relative else "15:30 or 3:30 PM"
-                self.console.clear()
-                self.console.print(views.text_input(title, prompt, time_text, time_error, example))
-                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 60)
-                if not key or key in ("UP", "DOWN", "LEFT", "RIGHT"):
-                    continue
-                if key == "ESC":
-                    if draft.editing_schedule_id and draft.edit_kind == "time":
-                        screen = Screen.EDIT_MODE_SELECT
-                    else:
-                        draft = None
-                        screen = Screen.MAIN_MENU
-                elif key == "\x08":
-                    time_text = time_text[:-1]
-                    time_error = ""
-                elif key == "ENTER":
-                    if not self._edit_source_live(draft):
-                        draft, active = None, None
-                        screen = Screen.MAIN_MENU
-                        continue
-                    if relative:
-                        ok, message, seconds = timing.parse_relative_duration(time_text)
-                        if not ok:
-                            time_error = message
-                            continue
-                        draft.duration_seconds = seconds
-                        draft.exact_target = None
-                        draft.rollover_notice = ""
-                    else:
-                        ok, extra, target = timing.parse_exact_time(time_text)
-                        if not ok:
-                            time_error = extra
-                            continue
-                        draft.exact_target = target
-                        draft.duration_seconds = None
-                        draft.rollover_notice = ""
-                        if extra and target is not None:
-                            self.console.clear()
-                            self.console.print(views.info_panel(
-                                "ROLLOVER",
-                                [f"Scheduled for Tomorrow at {timing.format_clock_time(target)}."],
-                            ))
-                            _read_key(timeout=2)
-                    if draft.editing_schedule_id and draft.edit_kind == "time":
-                        screen = Screen.REVIEW
-                    else:
-                        action_index = 0
-                        screen = Screen.ACTION_SELECT
-                elif len(key) == 1 and key.isprintable() and len(time_text) < 24:
-                    time_text += key
-                    time_error = ""
-
-            elif screen == Screen.ACTION_SELECT:
-                if draft is None:
-                    screen = Screen.MAIN_MENU
-                    continue
-                if not self._edit_source_live(draft):
-                    draft, active = None, None
-                    screen = Screen.MAIN_MENU
-                    continue
-                self.console.clear()
-                self.console.print(views.action_menu(self.actions, action_index))
-                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 60)
-                if not key:
-                    continue
-                if key == "ESC":
-                    if draft.editing_schedule_id and draft.edit_kind == "action":
-                        screen = Screen.EDIT_MENU
-                    else:
-                        screen = Screen.TIME_INPUT
-                elif key == "UP":
-                    action_index = (action_index - 1) % len(self.actions)
-                elif key == "DOWN":
-                    action_index = (action_index + 1) % len(self.actions)
-                elif key == "ENTER":
-                    if not self._edit_source_live(draft):
-                        draft, active = None, None
-                        screen = Screen.MAIN_MENU
-                        continue
-                    draft.action = self.actions[action_index]
+                        review_duration = None
+                        review_target = submitted.exact_target
                     draft.rollover_notice = ""
                     screen = Screen.REVIEW
 
             elif screen == Screen.REVIEW:
-                if draft is None or draft.action is None:
-                    screen = Screen.MAIN_MENU
+                if draft is None:
+                    screen = Screen.HOME
                     continue
                 if not self._edit_source_live(draft):
                     draft, active = None, None
-                    screen = Screen.MAIN_MENU
+                    screen = Screen.HOME
                     continue
+                action = self.actions[draft.action_index]
                 preview_now = datetime.now()
-                if draft.mode == ScheduleMode.RELATIVE and draft.duration_seconds is not None:
-                    seconds = draft.duration_seconds
+                if draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
+                    seconds = review_duration
                     target = timing.target_from_duration(seconds, preview_now)
                 else:
-                    target = draft.exact_target or preview_now
+                    target = review_target or preview_now
                     seconds = max(0.0, (target - preview_now).total_seconds())
-                self.console.clear()
-                self.console.print(views.review_panel(
-                    draft.action, target, seconds, rollover_notice=draft.rollover_notice
-                ))
+                self._render_once(
+                    views.review_view(
+                        action,
+                        target,
+                        seconds,
+                        rollover_notice=draft.rollover_notice,
+                        is_edit=draft.editing_schedule_id is not None,
+                        now=preview_now,
+                        console_size=self._size(),
+                        unicode_ok=self._unicode(),
+                    )
+                )
                 key = _read_key(timeout=1.0 if draft.editing_schedule_id else 120)
                 if not key:
                     continue
                 if key in ("n", "N", "ESC"):
                     draft.rollover_notice = ""
-                    if draft.editing_schedule_id and draft.edit_kind == "time":
-                        screen = Screen.TIME_INPUT
-                    else:
-                        screen = Screen.ACTION_SELECT
+                    screen = Screen.SETUP
                 elif key in ("ENTER", "y", "Y"):
                     live_existing: Optional[ActiveSchedule] = None
                     if draft.editing_schedule_id is not None:
                         live_existing = storage.prune_stale_state()
-                        if (live_existing is None
-                                or live_existing.schedule_id != draft.editing_schedule_id
-                                or not live_existing.is_live):
-                            if (live_existing is not None
-                                    and live_existing.schedule_id == draft.editing_schedule_id
-                                    and not live_existing.is_live):
+                        if (
+                            live_existing is None
+                            or live_existing.schedule_id != draft.editing_schedule_id
+                            or not live_existing.is_live
+                        ):
+                            if (
+                                live_existing is not None
+                                and live_existing.schedule_id == draft.editing_schedule_id
+                                and not live_existing.is_live
+                            ):
                                 storage.clear_state()
                             draft, active = None, None
-                            screen = Screen.MAIN_MENU
+                            screen = Screen.HOME
                             continue
+
                     now = datetime.now()
-                    if draft.mode == ScheduleMode.RELATIVE and draft.duration_seconds is not None:
-                        final_target = timing.target_from_duration(draft.duration_seconds, now)
-                    else:
-                        final_target = draft.exact_target or now
+                    if draft.editing_schedule_id is not None and not draft.time_modified:
+                        final_target = draft.original_target or now
                         if final_target <= now:
-                            if draft.editing_schedule_id is not None and draft.edit_kind == "action":
-                                draft = None
-                                active = live_existing
-                                screen = Screen.ACTIVE
-                                continue
+                            draft = None
+                            active = live_existing
+                            screen = Screen.HOME
+                            continue
+                    elif draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
+                        final_target = timing.target_from_duration(review_duration, now)
+                    else:
+                        final_target = review_target or now
+                        if final_target <= now:
                             while final_target <= now:
                                 final_target += timedelta(days=1)
-                            draft.exact_target = final_target
+                            review_target = final_target
                             draft.rollover_notice = (
                                 f"Selected time passed. Updated to Tomorrow at "
                                 f"{timing.format_clock_time(final_target)}. Confirm again."
                             )
                             continue
+
                     if draft.editing_schedule_id is not None and live_existing is not None:
                         self._stop_schedule(live_existing, show_panel=False)
                     else:
@@ -375,9 +308,10 @@ class SmartPowerApp:
                             conflict = live_existing
                             screen = Screen.CONFLICT
                             continue
+
                     schedule = ActiveSchedule(
                         schedule_id=f"sp-{uuid.uuid4().hex[:8]}",
-                        action=PowerActionType(draft.action.action_id),
+                        action=PowerActionType(action.action_id),
                         mode=draft.mode,
                         target_time_iso=final_target.isoformat(timespec="seconds"),
                         created_at_iso=now.isoformat(timespec="seconds"),
@@ -385,54 +319,67 @@ class SmartPowerApp:
                     )
                     storage.save_state(schedule)
                     if self.spawn_worker(schedule):
+                        if self.arming_cue_seconds > 0:
+                            self._render_once(
+                                views.arming_cue_view(
+                                    action,
+                                    final_target,
+                                    now=now,
+                                    console_size=self._size(),
+                                    unicode_ok=self._unicode(),
+                                )
+                            )
+                            time.sleep(min(0.9, self.arming_cue_seconds))
                         active = storage.load_state() or schedule
                         draft = None
-                        screen = Screen.ACTIVE
+                        screen = Screen.HOME
                     else:
                         active = None
                         draft = None
-                        screen = Screen.MAIN_MENU
+                        screen = Screen.HOME
 
             elif screen == Screen.CONFLICT:
                 if conflict is None:
-                    screen = Screen.MAIN_MENU
+                    screen = Screen.HOME
                     continue
-                self.console.clear()
-                self.console.print(views.conflict_panel(conflict, self.actions))
+                self._render_once(
+                    views.conflict_view(
+                        conflict,
+                        self.actions,
+                        now=datetime.now(),
+                        console_size=self._size(),
+                        unicode_ok=self._unicode(),
+                    )
+                )
                 key = _read_key(timeout=60)
                 if not key:
                     continue
                 key_up = key.upper() if len(key) == 1 else key
                 if key_up == "E":
                     active = conflict
-                    draft = self._start_edit_draft(active)
-                    edit_index = 0
-                    screen = Screen.EDIT_MENU
+                    draft = composer.draft_from_schedule(conflict, self.actions, datetime.now())
+                    screen = Screen.SETUP
                 elif key_up == "C":
                     active = conflict
                     screen = Screen.CONFIRM_CANCEL
                 elif key_up in ("V", "ESC"):
                     active = conflict
                     draft = None
-                    screen = Screen.ACTIVE
-
-            elif screen == Screen.ACTIVE:
-                if active is None:
-                    screen = Screen.MAIN_MENU
-                    continue
-                screen, active, draft = self._run_active_screen(active)
-                if screen == Screen.EDIT_MENU:
-                    edit_index = 0
+                    screen = Screen.HOME
 
             elif screen == Screen.CONFIRM_CANCEL:
                 if active is None:
-                    screen = Screen.MAIN_MENU
+                    screen = Screen.HOME
                     continue
-                self.console.clear()
-                self.console.print(views.confirm_panel(
-                    "CANCEL SCHEDULE",
-                    f"Cancel the scheduled {active.action.value}?",
-                ))
+                self._render_once(
+                    views.confirm_cancel_view(
+                        active,
+                        self.actions,
+                        now=datetime.now(),
+                        console_size=self._size(),
+                        unicode_ok=self._unicode(),
+                    )
+                )
                 key = _read_key(timeout=30)
                 if not key:
                     continue
@@ -441,25 +388,13 @@ class SmartPowerApp:
                     self.cancel_schedule(active)
                     active = None
                     draft = None
-                    screen = Screen.MAIN_MENU
+                    screen = Screen.HOME
                 else:
-                    screen = Screen.ACTIVE
+                    screen = Screen.HOME
 
         return 0
 
-    def _start_edit_draft(self, schedule: ActiveSchedule) -> PendingScheduleDraft:
-        action = registry.get(schedule.action.value)
-        return PendingScheduleDraft(
-            mode=schedule.mode,
-            duration_seconds=None,
-            exact_target=schedule.target_datetime,
-            action=action,
-            editing_schedule_id=schedule.schedule_id,
-            edit_kind=None,
-            rollover_notice="",
-        )
-
-    def _edit_source_live(self, draft: Optional[PendingScheduleDraft]) -> bool:
+    def _edit_source_live(self, draft: Optional[ComposerDraft]) -> bool:
         if draft is None or draft.editing_schedule_id is None:
             return True
         current = storage.prune_stale_state()
@@ -475,57 +410,97 @@ class SmartPowerApp:
             return
         detail = schedule.error_message or f"Final status: {schedule.status.value}."
         is_failed = schedule.status == ScheduleStatus.FAILED
-        self.console.clear()
-        self.console.print(views.info_panel(
-            "SCHEDULE FINISHED",
-            [detail],
-            style=f"bold {theme.ERROR_RED}" if is_failed else "",
-            log_path=logging_utils.default_log_path() if is_failed else None,
-        ))
+        self._render_once(
+            views.status_view(
+                "SCHEDULE FINISHED",
+                [detail],
+                style=f"bold {theme.ERROR_RED}" if is_failed else "",
+                log_path=logging_utils.default_log_path() if is_failed else None,
+                border_style=theme.ERROR_RED if is_failed else theme.BORDER_BLUE,
+                now=datetime.now(),
+                console_size=self._size(),
+                unicode_ok=self._unicode(),
+            )
+        )
         storage.clear_state()
         _read_key(timeout=8)
 
-    def _run_active_screen(
+    def _run_active_home(
         self, schedule: ActiveSchedule
-    ) -> tuple[Screen, Optional[ActiveSchedule], Optional[PendingScheduleDraft]]:
-        now = datetime.now()
-        last_key = (math.ceil(max(0.0, schedule.remaining_seconds(now))), schedule.status)
-        with Live(views.countdown_panel(schedule, self.actions, now), console=self.console,
-                  auto_refresh=False, screen=False) as live:
+    ) -> Tuple[Screen, Optional[ActiveSchedule], Optional[ComposerDraft]]:
+        start_now = datetime.now()
+        now = start_now
+        size = self._size()
+        unicode_ok = self._unicode()
+        frame_idx = 0
+        last_key = (
+            math.ceil(max(0.0, schedule.remaining_seconds(now))),
+            frame_idx,
+            schedule.status,
+            size,
+        )
+        self.console.clear()
+        initial_view = views.home_active_view(
+            schedule, self.actions, now=now, frame=frame_idx, console_size=size, unicode_ok=unicode_ok
+        )
+        with Live(initial_view, console=self.console, auto_refresh=False, screen=False) as live:
             while True:
                 current = storage.load_state()
                 if current is None or current.schedule_id != schedule.schedule_id:
                     live.stop()
-                    self.console.clear()
-                    self.console.print(views.info_panel("SCHEDULE ENDED", ["No active schedule remains."]))
+                    self._render_once(
+                        views.status_view(
+                            "SCHEDULE ENDED",
+                            ["No active schedule remains."],
+                            now=datetime.now(),
+                            console_size=self._size(),
+                            unicode_ok=unicode_ok,
+                        )
+                    )
                     _read_key(timeout=5)
-                    return Screen.MAIN_MENU, None, None
+                    return Screen.HOME, None, None
                 if not current.is_live:
                     live.stop()
                     self._show_finished_schedule(current)
-                    return Screen.MAIN_MENU, None, None
+                    return Screen.HOME, None, None
                 now = datetime.now()
-                render_key = (math.ceil(max(0.0, current.remaining_seconds(now))), current.status)
+                size = self._size()
+                elapsed_s = max(0.0, (now - start_now).total_seconds())
+                frame_idx = int(elapsed_s * 4) % 4
+                render_key = (
+                    math.ceil(max(0.0, current.remaining_seconds(now))),
+                    frame_idx,
+                    current.status,
+                    size,
+                )
                 if render_key != last_key:
-                    live.update(views.countdown_panel(current, self.actions, now), refresh=True)
+                    live.update(
+                        views.home_active_view(
+                            current, self.actions, now=now, frame=frame_idx,
+                            console_size=size, unicode_ok=unicode_ok,
+                        ),
+                        refresh=True,
+                    )
                     last_key = render_key
-                key = _read_key(timeout=0.08)
+                key = _read_key(timeout=0.05)
                 if not key:
                     continue
                 key_up = key.upper() if len(key) == 1 else key
                 if key_up == "Q":
                     return Screen.EXIT, current, None
                 if key_up == "E":
-                    return Screen.EDIT_MENU, current, self._start_edit_draft(current)
+                    return Screen.SETUP, current, composer.draft_from_schedule(current, self.actions, now)
                 if key_up in ("C", "ESC"):
                     return Screen.CONFIRM_CANCEL, current, None
 
     def spawn_worker(self, schedule: ActiveSchedule) -> bool:
-        cmd = [_worker_executable(), "-m", "smart_power.worker",
-               "--schedule-id", schedule.schedule_id,
-               "--action", schedule.action.value,
-               "--target", schedule.target_time_iso,
-               "--mode", schedule.mode.value]
+        cmd = [
+            _worker_executable(), "-m", "smart_power.worker",
+            "--schedule-id", schedule.schedule_id,
+            "--action", schedule.action.value,
+            "--target", schedule.target_time_iso,
+            "--mode", schedule.mode.value,
+        ]
         env = dict(os.environ)
         src_dir = str(_project_root() / "src")
         if env.get("PYTHONPATH"):
@@ -556,8 +531,15 @@ class SmartPowerApp:
         except Exception as exc:
             log_path = logging_utils.log_exception("spawn_worker", exc)
             storage.clear_state()
-            self.console.clear()
-            self.console.print(views.error_panel(f"Could not start background worker: {exc}", log_path=log_path))
+            self._render_once(
+                views.error_view(
+                    f"Could not start background worker: {exc}",
+                    log_path=log_path,
+                    now=datetime.now(),
+                    console_size=self._size(),
+                    unicode_ok=self._unicode(),
+                )
+            )
             _read_key(timeout=10)
             return False
 
@@ -571,17 +553,29 @@ class SmartPowerApp:
         if pid and pid != os.getpid():
             try:
                 if os.name == "nt":
-                    subprocess.run(["taskkill", "/PID", str(pid), "/F"],
-                                   capture_output=True, timeout=10,
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/F"],
+                        capture_output=True,
+                        timeout=10,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
                 else:
                     os.kill(int(pid), 15)
             except Exception:
                 pass
         storage.clear_state()
         if show_panel:
-            self.console.clear()
-            self.console.print(views.info_panel("CANCELLED", ["Schedule cancelled successfully."]))
+            self._render_once(
+                views.status_view(
+                    "CANCELLED",
+                    ["Schedule cancelled successfully."],
+                    style=f"bold {theme.SUCCESS_GREEN}",
+                    border_style=theme.SUCCESS_GREEN,
+                    now=datetime.now(),
+                    console_size=self._size(),
+                    unicode_ok=self._unicode(),
+                )
+            )
             _read_key(timeout=4)
 
     def cancel_schedule(self, schedule: ActiveSchedule) -> None:
