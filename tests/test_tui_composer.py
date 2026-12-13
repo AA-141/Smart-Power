@@ -79,6 +79,8 @@ class ParseComposerTimeTests(unittest.TestCase):
             ("25", "hr"),
             ("1:65", "min"),
             ("1:", "min"),
+            ("1:3", "min"),
+            ("0:5", "min"),
             ("", "min"),
         ]
         for text, unit in cases:
@@ -137,7 +139,7 @@ class ParseComposerTimeTests(unittest.TestCase):
                 self.assertIn(fragment, p.preview_text)
 
     def test_exact_invalid_values(self):
-        for text in ("", "24", "24:00", "25:00", "9:75", "16:60", "9:"):
+        for text in ("", "24", "24:00", "25:00", "9:75", "16:60", "9:", "9:3", "16:5"):
             with self.subTest(text=text):
                 p = composer.parse_composer_time(
                     ComposerDraft(mode=ScheduleMode.EXACT, time_text=text), self.now
@@ -269,6 +271,34 @@ class HandleComposerKeyTests(unittest.TestCase):
         self.assertEqual(draft.time_text, "2:00")
         composer.handle_composer_key(draft, "DOWN", 4, self.now)
         self.assertEqual(draft.time_text, "1:59")
+
+    def test_exact_12h_stepping_toggles_am_pm_across_11_59_and_12_00(self):
+        draft = ComposerDraft(
+            mode=ScheduleMode.EXACT, time_text="11:59", period="AM", period_touched=True,
+            focus=ComposerFocus.TIME_INPUT,
+        )
+        composer.handle_composer_key(draft, "UP", 4, self.now)
+        self.assertEqual((draft.time_text, draft.period, draft.period_touched), ("12:00", "PM", True))
+        composer.handle_composer_key(draft, "DOWN", 4, self.now)
+        self.assertEqual((draft.time_text, draft.period, draft.period_touched), ("11:59", "AM", True))
+
+        draft_pm = ComposerDraft(
+            mode=ScheduleMode.EXACT, time_text="11:59", period="PM", period_touched=True,
+            focus=ComposerFocus.TIME_INPUT,
+        )
+        composer.handle_composer_key(draft_pm, "UP", 4, self.now)
+        self.assertEqual((draft_pm.time_text, draft_pm.period, draft_pm.period_touched), ("12:00", "AM", True))
+        composer.handle_composer_key(draft_pm, "DOWN", 4, self.now)
+        self.assertEqual((draft_pm.time_text, draft_pm.period, draft_pm.period_touched), ("11:59", "PM", True))
+
+        # Untouched period at 10:00 AM resolves 11:59 -> AM, so UP flips to 12:00 PM.
+        morning = datetime(2026, 12, 12, 10, 0, 0)
+        draft_auto = ComposerDraft(
+            mode=ScheduleMode.EXACT, time_text="11:59", period="PM", period_touched=False,
+            focus=ComposerFocus.TIME_INPUT,
+        )
+        composer.handle_composer_key(draft_auto, "UP", 4, morning)
+        self.assertEqual((draft_auto.time_text, draft_auto.period, draft_auto.period_touched), ("12:00", "PM", True))
 
     def test_letters_other_than_m_are_ignored_on_time_input_fr009(self):
         draft = ComposerDraft(mode=ScheduleMode.RELATIVE, time_text="15", focus=ComposerFocus.TIME_INPUT)

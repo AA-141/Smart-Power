@@ -151,155 +151,41 @@ class SmartPowerApp:
                 if active is not None:
                     screen, active, draft = self._run_active_home(active)
                 else:
-                    self._render_once(
-                        views.home_idle_view(
-                            selected=idle_index,
-                            now=datetime.now(),
-                            console_size=self._size(),
-                            unicode_ok=self._unicode(),
-                        )
-                    )
-                    key = _read_key(timeout=30)
-                    if not key:
-                        continue
-                    key_up = key.upper() if len(key) == 1 else key
-                    if key_up in ("Q", "ESC"):
-                        screen = Screen.EXIT
-                    elif key_up == "N":
-                        draft = ComposerDraft()
-                        screen = Screen.SETUP
-                    elif key == "UP":
-                        idle_index = (idle_index - 1) % 2
-                    elif key == "DOWN":
-                        idle_index = (idle_index + 1) % 2
-                    elif key == "ENTER":
-                        if idle_index == 1:
-                            screen = Screen.EXIT
-                        else:
-                            draft = ComposerDraft()
-                            screen = Screen.SETUP
+                    screen, idle_index, draft = self._run_idle_home(idle_index)
 
             elif screen == Screen.SETUP:
                 if draft is None:
                     screen = Screen.HOME
                     continue
-                if not self._edit_source_live(draft):
+                outcome, review_duration, review_target = self._run_setup_screen(draft)
+                if outcome == "STALE":
                     draft, active = None, None
                     screen = Screen.HOME
-                    continue
-                now = datetime.now()
-                preview = composer.parse_composer_time(draft, now)
-                self._render_once(
-                    views.setup_view(
-                        draft,
-                        preview,
-                        self.actions,
-                        now=now,
-                        console_size=self._size(),
-                        unicode_ok=self._unicode(),
-                    )
-                )
-                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 60)
-                if not key:
-                    continue
-                if not self._edit_source_live(draft):
-                    draft, active = None, None
-                    screen = Screen.HOME
-                    continue
-                result = composer.handle_composer_key(draft, key, len(self.actions), datetime.now())
-                if result == "CANCEL":
+                elif outcome == "CANCEL":
                     draft = None
                     screen = Screen.HOME
-                elif result == "SUBMIT":
-                    submit_now = datetime.now()
-                    submitted = composer.parse_composer_time(draft, submit_now)
-                    if draft.editing_schedule_id is not None and not draft.time_modified:
-                        review_duration = None
-                        review_target = draft.original_target
-                    elif draft.mode == ScheduleMode.RELATIVE:
-                        review_duration = submitted.duration_seconds
-                        review_target = None
-                    else:
-                        review_duration = None
-                        review_target = submitted.exact_target
-                    draft.rollover_notice = ""
+                elif outcome == "SUBMIT":
                     screen = Screen.REVIEW
 
             elif screen == Screen.REVIEW:
                 if draft is None:
                     screen = Screen.HOME
                     continue
-                if not self._edit_source_live(draft):
+                outcome, final_target, live_existing = self._run_review_screen(
+                    draft, review_duration, review_target
+                )
+                if outcome == "STALE":
                     draft, active = None, None
                     screen = Screen.HOME
-                    continue
-                action = self.actions[draft.action_index]
-                preview_now = datetime.now()
-                if draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
-                    seconds = review_duration
-                    target = timing.target_from_duration(seconds, preview_now)
-                else:
-                    target = review_target or preview_now
-                    seconds = max(0.0, (target - preview_now).total_seconds())
-                self._render_once(
-                    views.review_view(
-                        action,
-                        target,
-                        seconds,
-                        rollover_notice=draft.rollover_notice,
-                        is_edit=draft.editing_schedule_id is not None,
-                        now=preview_now,
-                        console_size=self._size(),
-                        unicode_ok=self._unicode(),
-                    )
-                )
-                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 120)
-                if not key:
-                    continue
-                if key in ("n", "N", "ESC"):
-                    draft.rollover_notice = ""
+                elif outcome == "BACK":
                     screen = Screen.SETUP
-                elif key in ("ENTER", "y", "Y"):
-                    live_existing: Optional[ActiveSchedule] = None
-                    if draft.editing_schedule_id is not None:
-                        live_existing = storage.prune_stale_state()
-                        if (
-                            live_existing is None
-                            or live_existing.schedule_id != draft.editing_schedule_id
-                            or not live_existing.is_live
-                        ):
-                            if (
-                                live_existing is not None
-                                and live_existing.schedule_id == draft.editing_schedule_id
-                                and not live_existing.is_live
-                            ):
-                                storage.clear_state()
-                            draft, active = None, None
-                            screen = Screen.HOME
-                            continue
-
+                elif outcome == "KEEP_ACTIVE":
+                    draft = None
+                    active = live_existing
+                    screen = Screen.HOME
+                elif outcome == "CONFIRM" and final_target is not None:
                     now = datetime.now()
-                    if draft.editing_schedule_id is not None and not draft.time_modified:
-                        final_target = draft.original_target or now
-                        if final_target <= now:
-                            draft = None
-                            active = live_existing
-                            screen = Screen.HOME
-                            continue
-                    elif draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
-                        final_target = timing.target_from_duration(review_duration, now)
-                    else:
-                        final_target = review_target or now
-                        if final_target <= now:
-                            while final_target <= now:
-                                final_target += timedelta(days=1)
-                            review_target = final_target
-                            draft.rollover_notice = (
-                                f"Selected time passed. Updated to Tomorrow at "
-                                f"{timing.format_clock_time(final_target)}. Confirm again."
-                            )
-                            continue
-
+                    action = self.actions[draft.action_index]
                     if draft.editing_schedule_id is not None and live_existing is not None:
                         self._stop_schedule(live_existing, show_panel=False)
                     else:
@@ -393,6 +279,160 @@ class SmartPowerApp:
                     screen = Screen.HOME
 
         return 0
+
+    def _run_idle_home(
+        self, selected: int
+    ) -> Tuple[Screen, int, Optional[ComposerDraft]]:
+        unicode_ok = self._unicode()
+
+        def build():
+            return views.home_idle_view(
+                selected=selected,
+                now=datetime.now(),
+                console_size=self._size(),
+                unicode_ok=unicode_ok,
+            )
+
+        self.console.clear()
+        with Live(build(), console=self.console, auto_refresh=False, screen=False) as live:
+            while True:
+                key = _read_key(timeout=30)
+                if not key:
+                    live.update(build(), refresh=True)
+                    continue
+                key_up = key.upper() if len(key) == 1 else key
+                if key_up in ("Q", "ESC"):
+                    return Screen.EXIT, selected, None
+                if key_up == "N":
+                    return Screen.SETUP, selected, ComposerDraft()
+                if key == "UP":
+                    selected = (selected - 1) % 2
+                    live.update(build(), refresh=True)
+                elif key == "DOWN":
+                    selected = (selected + 1) % 2
+                    live.update(build(), refresh=True)
+                elif key == "ENTER":
+                    if selected == 1:
+                        return Screen.EXIT, selected, None
+                    return Screen.SETUP, selected, ComposerDraft()
+
+    def _run_setup_screen(
+        self, draft: ComposerDraft
+    ) -> Tuple[str, Optional[float], Optional[datetime]]:
+        if not self._edit_source_live(draft):
+            return "STALE", None, None
+        unicode_ok = self._unicode()
+
+        def build():
+            now = datetime.now()
+            preview = composer.parse_composer_time(draft, now)
+            return views.setup_view(
+                draft, preview, self.actions, now=now, console_size=self._size(), unicode_ok=unicode_ok
+            )
+
+        self.console.clear()
+        with Live(build(), console=self.console, auto_refresh=False, screen=False) as live:
+            while True:
+                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 60)
+                if not self._edit_source_live(draft):
+                    return "STALE", None, None
+                if not key:
+                    live.update(build(), refresh=True)
+                    continue
+                result = composer.handle_composer_key(draft, key, len(self.actions), datetime.now())
+                if result == "CANCEL":
+                    return "CANCEL", None, None
+                if result == "SUBMIT":
+                    submit_now = datetime.now()
+                    submitted = composer.parse_composer_time(draft, submit_now)
+                    draft.rollover_notice = ""
+                    if draft.editing_schedule_id is not None and not draft.time_modified:
+                        return "SUBMIT", None, draft.original_target
+                    if draft.mode == ScheduleMode.RELATIVE:
+                        return "SUBMIT", submitted.duration_seconds, None
+                    return "SUBMIT", None, submitted.exact_target
+                live.update(build(), refresh=True)
+
+    def _run_review_screen(
+        self,
+        draft: ComposerDraft,
+        review_duration: Optional[float],
+        review_target: Optional[datetime],
+    ) -> Tuple[str, Optional[datetime], Optional[ActiveSchedule]]:
+        if not self._edit_source_live(draft):
+            return "STALE", None, None
+        action = self.actions[draft.action_index]
+        unicode_ok = self._unicode()
+
+        def build():
+            preview_now = datetime.now()
+            if draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
+                seconds = review_duration
+                target = timing.target_from_duration(seconds, preview_now)
+            else:
+                target = review_target or preview_now
+                seconds = max(0.0, (target - preview_now).total_seconds())
+            return views.review_view(
+                action,
+                target,
+                seconds,
+                rollover_notice=draft.rollover_notice,
+                is_edit=draft.editing_schedule_id is not None,
+                now=preview_now,
+                console_size=self._size(),
+                unicode_ok=unicode_ok,
+            )
+
+        self.console.clear()
+        with Live(build(), console=self.console, auto_refresh=False, screen=False) as live:
+            while True:
+                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 120)
+                if not key:
+                    if not self._edit_source_live(draft):
+                        return "STALE", None, None
+                    live.update(build(), refresh=True)
+                    continue
+                if key in ("n", "N", "ESC"):
+                    draft.rollover_notice = ""
+                    return "BACK", None, None
+                if key in ("ENTER", "y", "Y"):
+                    live_existing: Optional[ActiveSchedule] = None
+                    if draft.editing_schedule_id is not None:
+                        live_existing = storage.prune_stale_state()
+                        if (
+                            live_existing is None
+                            or live_existing.schedule_id != draft.editing_schedule_id
+                            or not live_existing.is_live
+                        ):
+                            if (
+                                live_existing is not None
+                                and live_existing.schedule_id == draft.editing_schedule_id
+                                and not live_existing.is_live
+                            ):
+                                storage.clear_state()
+                            return "STALE", None, None
+
+                    now = datetime.now()
+                    if draft.editing_schedule_id is not None and not draft.time_modified:
+                        final_target = draft.original_target or now
+                        if final_target <= now:
+                            return "KEEP_ACTIVE", None, live_existing
+                        return "CONFIRM", final_target, live_existing
+                    if draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
+                        return "CONFIRM", timing.target_from_duration(review_duration, now), live_existing
+
+                    final_target = review_target or now
+                    if final_target <= now:
+                        while final_target <= now:
+                            final_target += timedelta(days=1)
+                        review_target = final_target
+                        draft.rollover_notice = (
+                            f"Selected time passed. Updated to Tomorrow at "
+                            f"{timing.format_clock_time(final_target)}. Confirm again."
+                        )
+                        live.update(build(), refresh=True)
+                        continue
+                    return "CONFIRM", final_target, live_existing
 
     def _edit_source_live(self, draft: Optional[ComposerDraft]) -> bool:
         if draft is None or draft.editing_schedule_id is None:

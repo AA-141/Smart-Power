@@ -106,13 +106,32 @@ class HubNavigationTests(AppTestCase):
 
     def test_inline_invalid_time_stays_editable_in_place(self):
         self.fake_worker()
+        captured = []
+        real_live = app_module.Live
+
+        class CapturingLive(real_live):
+            def __init__(self, renderable, **kwargs):
+                captured.append(renderable)
+                super().__init__(renderable, **kwargs)
+
+            def update(self, renderable, *, refresh=False):
+                captured.append(renderable)
+                super().update(renderable, refresh=refresh)
+
         # Home(N) -> type '0' (moves Quick -> Duration) -> Enter (invalid) -> type '5' ('05' = 5m) -> Enter -> Confirm -> Q
         self.script("n", "0", ENTER, "5", ENTER, ENTER, "q")
-        self.assertEqual(self.app.run(), 0)
-        self.assertIn("at least 1 minute", self.text)
+        before = datetime.now()
+        with mock.patch.object(app_module, "Live", CapturingLive):
+            self.assertEqual(self.app.run(), 0)
+        buf = io.StringIO()
+        tmp_console = Console(file=buf, width=100, height=30, force_terminal=False, color_system=None)
+        for frame in captured:
+            tmp_console.print(frame)
+        self.assertIn("at least 1 minute", buf.getvalue())
         state = storage.load_state()
         self.assertIsNotNone(state)
         self.assertEqual(state.status, ScheduleStatus.ARMED)
+        self.assertAlmostEqual((state.target_datetime - before).total_seconds(), 300, delta=5)
 
 
 class DynamicTimeAndArmingTests(AppTestCase):
@@ -282,6 +301,92 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
         # Initial (5s,f0) + 260ms (5s,f1) + 1.01s (4s,f0) + 2.01s (3s,f0) + 3.01s (2s,f0) = 5 renders.
         self.assertEqual(len(updates), 5)
         self.assertTrue(all(refresh for _, refresh in updates))
+
+    def test_setup_and_review_use_live_updates_without_repeated_console_clear(self):
+        clock = [datetime(2026, 12, 12, 16, 0, 0)]
+
+        def tick_1s():
+            clock[0] = clock[0] + timedelta(seconds=1)
+
+        class FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.SHUTDOWN, mode=ScheduleMode.RELATIVE,
+                                 pid=old_pid, schedule_id="orig-live-ui")
+        original.created_at_iso = datetime(2026, 12, 12, 15, 50, 0).isoformat(timespec="seconds")
+        original.target_time_iso = datetime(2026, 12, 12, 16, 10, 0).isoformat(timespec="seconds")
+        storage.save_state(original)
+
+        live_sessions = []
+
+        class SpyLive:
+            def __init__(self, renderable, **kwargs):
+                self.kwargs = kwargs
+                self.updates = 0
+                live_sessions.append(self)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def update(self, renderable, *, refresh=False):
+                self.updates += 1
+
+            def stop(self):
+                pass
+
+        # Active Home (1 clear) -> E -> Setup (1 clear, 4 keypresses updated via Live) -> Review (1 clear, 2 ticks via Live) -> Esc -> Setup (1 clear) -> Esc -> Active Home (1 clear) -> Q
+        self.script("e", TAB, TAB, DOWN, DOWN, ENTER, tick_1s, tick_1s, ESC, ESC, "q")
+        with mock.patch.object(app_module, "Live", SpyLive), \
+                mock.patch.object(app_module, "datetime", FakeDateTime), \
+                mock.patch.object(app_module.composer, "datetime", FakeDateTime), \
+                mock.patch.object(self.app.console, "clear") as clear_mock:
+            self.assertEqual(self.app.run(), 0)
+
+        # At most 5 screen transitions (Active, Setup, Review, Setup, Active), never per keypress or tick.
+        self.assertLessEqual(clear_mock.call_count, 5)
+        self.assertGreaterEqual(len(live_sessions), 3)
+        self.assertTrue(all(s.kwargs.get("auto_refresh") is False for s in live_sessions))
+        # Setup session updated in place across the 4 keypresses and Review session across the 2 ticks.
+        self.assertGreaterEqual(live_sessions[1].updates, 4)
+        self.assertGreaterEqual(live_sessions[2].updates, 2)
+
+    def test_idle_home_uses_live_updates_without_repeated_console_clear(self):
+        live_sessions = []
+
+        class SpyLive:
+            def __init__(self, renderable, **kwargs):
+                self.kwargs = kwargs
+                self.updates = 0
+                live_sessions.append(self)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def update(self, renderable, *, refresh=False):
+                self.updates += 1
+
+            def stop(self):
+                pass
+
+        # Idle Home: 4 arrow moves + 1 timeout tick + Q -> only 1 console.clear() on entry.
+        self.script(DOWN, UP, DOWN, UP, "", "q")
+        with mock.patch.object(app_module, "Live", SpyLive), \
+                mock.patch.object(self.app.console, "clear") as clear_mock:
+            self.assertEqual(self.app.run(), 0)
+
+        self.assertEqual(clear_mock.call_count, 1)
+        self.assertEqual(len(live_sessions), 1)
+        self.assertIs(live_sessions[0].kwargs.get("auto_refresh"), False)
+        self.assertGreaterEqual(live_sessions[0].updates, 4)
 
 
 class ConflictAndCancelTests(AppTestCase):

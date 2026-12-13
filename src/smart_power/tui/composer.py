@@ -141,8 +141,8 @@ def parse_composer_time(draft: ComposerDraft, now: Optional[datetime] = None) ->
             h_str, m_str = raw.split(":", 1)
             if not h_str.isdigit():
                 return _invalid(False, "Enter duration as H:MM (e.g. 1:30).")
-            if not m_str or not m_str.isdigit() or len(m_str) > 2:
-                return _invalid(False, "Enter minutes after ':' (00-59).")
+            if len(m_str) != 2 or not m_str.isdigit():
+                return _invalid(False, "Enter two minute digits after ':' (00-59).")
             hours, minutes = int(h_str), int(m_str)
             if minutes >= 60:
                 return _invalid(False, "Minutes must be between 00 and 59.")
@@ -178,8 +178,8 @@ def parse_composer_time(draft: ComposerDraft, now: Optional[datetime] = None) ->
         return _invalid(selector_active, "Enter a valid time (e.g. 4 or 16:30).", draft.period)
     if ":" in raw:
         h_str, m_str = raw.split(":", 1)
-        if not h_str.isdigit() or not m_str or not m_str.isdigit() or len(m_str) > 2:
-            return _invalid(selector_active, "Enter a valid time (hour 0-23, minute 00-59).")
+        if not h_str.isdigit() or len(m_str) != 2 or not m_str.isdigit():
+            return _invalid(selector_active, "Enter a valid time with two minute digits (e.g. 9:30 or 16:30).")
         hour, minute = int(h_str), int(m_str)
     else:
         if not raw.isdigit():
@@ -356,13 +356,21 @@ def _step_time_value(draft: ComposerDraft, delta: int, now: datetime) -> None:
         h = int(h_str) if h_str.isdigit() else 0
         m = int(m_str) if m_str.isdigit() else 0
         if 1 <= h <= 12:
+            prev_period = parse_composer_time(draft, now).effective_period or draft.period
+            prev_h = h
             m += delta
             if m >= 60:
                 m = 0
                 h = (h % 12) + 1
+                if prev_h == 11 and h == 12:
+                    draft.period = "PM" if prev_period == "AM" else "AM"
+                    draft.period_touched = True
             elif m < 0:
                 m = 59
                 h = 12 if h == 1 else h - 1
+                if prev_h == 12 and h == 11:
+                    draft.period = "PM" if prev_period == "AM" else "AM"
+                    draft.period_touched = True
             draft.time_text = f"{h}:{m:02d}"
         else:
             total = (h * 60 + m + delta) % (24 * 60)
