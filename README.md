@@ -2,20 +2,26 @@
 
 A lightweight, Windows-first Python Terminal User Interface (TUI) for scheduling system power actions safely in the background.
 
-> **Target Platform**: Windows 10 / 11 | **Python**: 3.10+ | **Version**: `0.1.1`
+> **Target Platform**: Windows 10 / 11 | **Python**: 3.10+ | **Version**: `0.2.0`
 
 ## Features
 
-- **4 Native Windows Power Actions**: `Shutdown System`, `Restart System`, `Sleep`, and `Lock Session` using Windows-native utilities (`shutdown.exe`) and Win32 APIs (`ctypes`).
-- **Flexible Timing**:
-  - **Relative duration** (`1m` to `24h`, e.g., `25`, `25m`, `1.5h`, `2h`) — anchored only at final confirmation so pausing on menus never eats into your timer.
-  - **Exact clock time** (`15:30`, `3:30 PM`, `12 AM`) — automatically rolls past times forward to `Tomorrow at [Time]` (including if a clock time passes while waiting on the Review screen, with re-confirmation).
-- **Invisible Background Worker**: Runs completely hidden in the Windows background (no secondary CMD/console window). Closing or hiding the TUI (`Q`) leaves the schedule running, and reopening Smart Power re-attaches straight to the live countdown.
-- **Smooth Countdown & Live Editing**: Second-by-second countdown without skipped seconds, plus an **Edit** menu (`E`) to change the time (freely switching between relative and exact) or change the power action without losing your current timer if you back out.
-- **Single-Schedule Safety**: Enforces one active schedule at a time; if a second window tries to confirm a new schedule while one is already running, it blocks duplicates and offers **Edit**, **Cancel**, or **View**.
-- **2-Minute Grace Period for Destructive Actions**: `Shutdown` and `Restart` attempt a standard non-forced run first. If the initial attempt fails (whether blocked by open applications or another error such as insufficient permissions), Smart Power displays the specific cause, grants a 2-minute grace period, and retries with `/f`.
-- **Overdue Wake-from-Sleep Protection**: If the PC wakes from sleep more than 15 seconds past the scheduled target time, the action safely aborts with a clear alert instead of firing unexpectedly.
-- **Clean Error Boundaries & Diagnostic Logs**: Never prints raw tracebacks to the screen; writes rotating logs to `%LOCALAPPDATA%\SmartPower\smart_power.log` and shows the exact log path on every error or failure panel.
+- **4 Native Windows Power Actions**: `Shutdown System`, `Restart System`, `Sleep`, and `Lock Session` using Windows-native utilities (`shutdown.exe`) and Win32 APIs (`ctypes`), displayed with distinct icons (plus automatic ASCII fallback) and clear visual separation between destructive and safe actions.
+- **Effortless Dynamic Time Entry (Zero Typed Units)**:
+  - Unified tabbed **Setup / Edit** screen (`Relative` | `Exact`) combining time configuration and power action selection.
+  - **Relative tab**: Quick duration presets (`15m`, `30m`, `1h`, `1h 30m`, `2h`) right above `Duration`, plain numbers with an arrow-controlled `min`/`hr` selector, or `H:MM` (e.g. `1:30`, `7:13`) which automatically dims the unit selector.
+  - **Exact tab**: Hour-only shorthand (`4` -> `4:00`, `16` -> `16:00`) or `H:MM` / `HH:MM`. Hours `1`–`12` keep `AM`/`PM` active (defaulting to the nearest upcoming time), while `0` and `13`–`23` switch automatically to 24-hour mode and dim `AM`/`PM`.
+  - **Live Preview & Inline Validation**: Shows the resolved schedule live (`= 7h 13m (Today at ...)` or `Tomorrow at ...`), blocks invalid/incomplete entries inline without losing your input, and never auto-jumps focus while typing.
+- **Living, Animated Home Dashboard**:
+  - Unified `Home` screen showing an idle dashboard when empty and a live countdown dashboard when armed.
+  - Large 3-line block digits, an animated progress bar, a subtle 4 Hz pulse indicator, zero-skip second-by-second updates, and distinct visual states for **Normal**, **Final Minute (<60s)**, and **Grace Period**.
+  - Consistent framed layout on a full black (`#000000`) background, flicker-free `Live` updates, centered scaling on large terminals, compact fallback below `80x24`, and automatic ASCII fallback for legacy consoles.
+- **Streamlined 3-Screen Hub & Live Editing**: Complete any schedule in 3 core screens (`Home` -> `Setup / Edit` -> `Review` -> `Home`). Pressing `E` opens `Setup / Edit` pre-populated with your active timer; changing only the power action preserves the exact original target time (ticking live on `Review`), and backing out with `Esc` leaves the active schedule untouched.
+- **Invisible Background Worker**: Runs hidden in the Windows background (no secondary CMD/console window). Closing or hiding the TUI (`Q`) keeps the timer running, and reopening Smart Power re-attaches straight to the live countdown.
+- **Single-Schedule Safety**: Enforces one active schedule at a time; if a second window tries to arm a schedule while one is already live, Smart Power blocks duplicates and offers **Edit**, **Cancel**, or **View**.
+- **2-Minute Grace Period for Destructive Actions**: `Shutdown` and `Restart` attempt a standard non-forced run first. If blocked by open apps or another error, Smart Power displays the specific cause, grants a 2-minute grace period, and retries with `/f`.
+- **Overdue Wake-from-Sleep Protection**: If the PC wakes from sleep more than 15 seconds past the target time, the schedule aborts safely with a clear alert.
+- **Clean Error Boundaries & Diagnostic Logs**: Never prints raw tracebacks to the screen; writes rotating logs to `%LOCALAPPDATA%\SmartPower\smart_power.log` and displays `Log file: <path>` on every error or failure panel.
 
 ## Requirements
 
@@ -53,18 +59,60 @@ python -m src.smart_power
 
 ## Keyboard Controls
 
-| Screen | Keys | Action |
+### Global
+
+| Key | Action |
+|---|---|
+| `Ctrl+C` | Exit TUI cleanly from any screen (any running background schedule stays active) |
+
+### Home Dashboard — Idle (No Active Schedule)
+
+| Key | Action |
+|---|---|
+| `N` | Open **New Schedule** immediately |
+| `Up` / `Down` | Move between `New Schedule` and `Exit` |
+| `Enter` | Select highlighted option |
+| `Q` or `Esc` | Exit Smart Power |
+
+### Home Dashboard — Active Countdown
+
+| Key | Action |
+|---|---|
+| `E` | Edit the active schedule (time, power action, or both) |
+| `C` or `Esc` | Open cancel confirmation |
+| `Q` | Hide/close TUI while keeping the background schedule running |
+
+### Setup / Edit Screen
+
+**Mode & Section Navigation**
+
+| Key | Action |
+|---|---|
+| `M` | Switch between `Relative` and `Exact` tabs |
+| `Tab` or `Space` | Move to the next form section |
+| `Shift+Tab` | Move to the previous form section |
+| `Enter` | Proceed directly to `Review` (from any section when time is valid) |
+| `Esc` | Discard changes and return to `Home` |
+
+**Time & Presets**
+
+| Key | Where | Action |
 |---|---|---|
-| **Main Menu** | `Up` / `Down`, `Enter` | Select Relative, Exact, or Exit |
-| **Main Menu** | `Q`, `Esc` | Exit application |
-| **Time Input** | Text, `Backspace`, `Enter`, `Esc` | Edit time in place (errors stay inline), confirm, or go back |
-| **Action Selection** | `Up` / `Down`, `Enter`, `Esc` | Pick power action or go back one step |
-| **Review** | `Enter` / `Y`, `N` / `Esc` | Confirm and arm schedule, or go back one step |
-| **Active Countdown** | `E` | Open Edit menu (`Change time` or `Change power action`) |
-| **Active Countdown** | `C`, `Esc` | Open cancel confirmation (`Y`/`Enter` cancels, `N`/`Esc` keeps running) |
-| **Active Countdown** | `Q` | Close TUI while keeping the background timer running |
-| **Conflict** | `E`, `C`, `V` / `Esc` | Edit, cancel, or view the already-running schedule |
-| **Any Screen** | `Ctrl+C` | Exit TUI cleanly without disturbing any running background schedule |
+| `Left` / `Right` | `Quick` row (Relative) | Pick a preset (`15m`, `30m`, `1h`, `1h 30m`, `2h`) |
+| `0`–`9` | `Quick` row (Relative) | Jump straight to `Duration` and insert that digit |
+| `0`–`9`, `:`, `Backspace` | Time input | Type or edit duration/clock time (no auto-jump) |
+| `Up` / `Down` | Time input | Step value up/down (empty starts at `1 min` or next whole hour) |
+| `Right` / `Left` | Time input <-> Selector | Move between time input and active `min`/`hr` or `AM`/`PM` selector |
+| `Up` / `Down` | Active selector | Toggle `min` / `hr` (Relative) or `AM` / `PM` (Exact) |
+| `Up` / `Down` | `Action` list | Choose `Shutdown`, `Restart`, `Sleep`, or `Lock` |
+
+### Review, Conflict & Cancel Dialogs
+
+| Screen | Confirm / Action | Back / Keep |
+|---|---|---|
+| **Review** | `Enter` or `Y` — Arm schedule | `N` or `Esc` — Back to `Setup / Edit` |
+| **Conflict** | `E` — Edit active · `C` — Cancel active | `V` or `Esc` — View active countdown |
+| **Cancel Confirmation** | `Y` or `Enter` — Cancel schedule | `N` or `Esc` — Keep schedule running |
 
 ## Architecture & Local Files
 
@@ -87,9 +135,11 @@ src/smart_power/
 │   ├── registry.py          # Registered power actions
 │   └── windows_ops.py       # Windows shutdown.exe / ctypes implementations & dry-run
 └── tui/
-    ├── theme.py             # Console color palette
-    ├── views.py             # Pure Rich panel renderers (80x24 safe)
-    └── app.py               # Flat Screen state machine & keyboard controller
+    ├── theme.py             # Core palette, derived tints & Unicode/ASCII glyph maps
+    ├── components.py        # Shared screen frame, 3-line big digits, progress bar & pulse
+    ├── composer.py          # Pure Setup/Edit state, presets, dynamic time parser & keys
+    ├── views.py             # Pure v0.2.0 Rich screen renderers (80x24 + compact fallback)
+    └── app.py               # Flat 6-screen hub controller & flicker-free Live loops
 ```
 
 ## Running the Test Suite

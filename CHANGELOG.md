@@ -5,6 +5,25 @@ All notable changes to Smart Power are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-13
+
+### Added
+- **Effortless Dynamic Time Composer (`src/smart_power/tui/composer.py`)**: Unitless time entry supporting `Quick` presets (`15m`, `30m`, `1h`, `1h 30m`, `2h`) above `Duration`, direct digit typing from `Quick`, plain relative numbers with an adjacent `min`/`hr` selector, `H:MM` relative durations that automatically dim the unit selector (requiring two minute digits after `:`), hour-only exact shorthand (`4` -> `4:00`, `16` -> `16:00`), automatic 12h (`1`–`12` with nearest-future `AM`/`PM`) vs. 24h (`0`, `13`–`23`, auto-dimming `AM`/`PM`), smart `Up`/`Down` stepping (initializing empty fields to `1 min` or next upcoming whole hour and toggling `AM`/`PM` across `11:59 <-> 12:00`), and live schedule preview.
+- **Reusable TUI Visual Primitives (`src/smart_power/tui/components.py`)**: Shared `screen_frame()` with header (brand, version `0.2.0`, live clock) and context-specific footer, responsive `80x24` full layout, centered scaling on large terminals (`160x45`), readable compact fallback below `80x24`, 3-line half-block `big_digits()`, animated `progress_bar()`, subtle 4 Hz `pulse_indicator()`, and `CountdownVisualState` (`NORMAL`, `FINAL_MINUTE`, `GRACE_PERIOD`).
+- **Theme Tints & Automatic ASCII Fallback (`src/smart_power/tui/theme.py`)**: Preserved all 10 existing palette colors while adding derived tints (`SURFACE_BG`, `BORDER_DIM`, `FOCUS_BG`, `MUTED_TEXT`), paired Unicode/ASCII glyph tables (pure 7-bit ASCII source via `\uXXXX` escapes), and `supports_unicode()` console detection.
+- **Brief Arming Cue**: Added a short (`< 1s`) visual confirmation cue (`arming_cue_view`) after arming a schedule before entering the live countdown dashboard.
+- **Expanded TUI Test Coverage**: Added `tests/test_tui_components.py` and `tests/test_tui_composer.py` and updated `tests/test_tui_views.py` and `tests/test_tui_app.py` to 220 passing `unittest` tests (`0` failures, `0` errors, `0` skipped) under `SMART_POWER_DRY_RUN=1`.
+
+### Changed
+- **Unified 3-Screen Hub (`src/smart_power/tui/app.py`, `src/smart_power/tui/views.py`)**: Replaced the 10-screen `0.1.1` flow with a flat 6-screen hub (`HOME`, `SETUP`, `REVIEW`, `CONFLICT`, `CONFIRM_CANCEL`, `EXIT`) uniting Idle/Active `Home` dashboards and merging time + power action selection into a single tabbed `Setup / Edit` screen (`Relative` | `Exact`).
+- **Streamlined Keyboard Controls**: Removed auto-advance completely; added `Tab`/`Space` (next section), `Shift+Tab` (previous section via Win32 `GetKeyState(VK_SHIFT)` and `\x1b[Z`), `M` (mode tab switch), `Left`/`Right` between input and active selector, and `Enter` from any valid `Setup / Edit` section straight to `Review`.
+- **Unified Edit with Zero Time Shift**: Editing pre-populates current time and action; modifying only the power action keeps `time_modified=False`, ticks live on `Review`, and preserves the exact original target time on confirmation while keeping all `0.1.1` edit-expiration, rollover re-confirmation, and two-window conflict rules intact.
+- **Flicker-Free In-Place Rendering**: Updated Idle `HOME`, Active `HOME` (4 Hz animation + zero-skip `math.ceil` seconds), `SETUP`, and `REVIEW` to render in place via `Live(auto_refresh=False)` instead of repeating `console.clear()` on every keypress or tick.
+- **Core Engine Invariance & Version Bump**: Left `core/`, `actions/`, `worker.py`, and `main.py` 100% untouched (`FR-025`), added zero new third-party dependencies, and bumped `smart_power.__version__` to `"0.2.0"`.
+
+### Fixed
+- **Full-Frame Black Background (Issue #10)**: Painted pure `#000000` background consistently across every screen via `screen_frame()`, un-skipping and passing `test_screens_paint_the_black_background`.
+
 ## [0.1.1] - 2026-12-10
 
 ### Added
