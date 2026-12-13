@@ -184,3 +184,12 @@ T023 + T024 + T025: review / conflict / confirm / arming cue / status / error vi
 - Keep every `.py` source file pure 7-bit ASCII (encode Unicode glyphs as `\uXXXX` escapes in `theme.py` / `components.py`).
 - Do NOT modify `core/`, `actions/`, `worker.py`, `main.py`, or delete any `.bak` files.
 - Apply TDD (`tests` fail first, then implement) and Ponytail minimal-diff discipline throughout.
+
+
+---
+
+## Phase 8: Convergence
+
+- [ ] T032 Require exactly two minute digits (`len(m_str) == 2`) when `:` is present in `parse_composer_time()` in `src/smart_power/tui/composer.py` so incomplete inputs like `1:3` or `9:3` are blocked with an inline hint and preserved for editing, with TDD regression tests in `tests/test_tui_composer.py` per FR-003, FR-004, FR-008 (partial)
+- [ ] T033 Toggle `AM`/`PM` (marking `period_touched=True`) when `_step_time_value()` in `src/smart_power/tui/composer.py` crosses the `11:59` <-> `12:00` boundary in 12-hour `EXACT` mode so stepping moves by 1 minute instead of jumping 12 hours, with TDD regression tests in `tests/test_tui_composer.py` per FR-006, contracts/tui-v2-contracts.md:L44 (partial)
+- [ ] T034 Replace repeated per-keypress/per-tick `console.clear()` redraws in `Screen.SETUP` and `Screen.REVIEW` (especially live-ticking Edit Review) in `src/smart_power/tui/app.py` with `Live(auto_refresh=False)` in-place updates (clearing once on screen transition), with regression tests in `tests/test_tui_app.py` per plan.md:L74, research.md:Section 1 (partial)
