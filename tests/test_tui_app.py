@@ -191,14 +191,71 @@ class DynamicTimeAndArmingTests(AppTestCase):
         self.assertEqual(self.popen.call_count, 1)
         self.assertEqual(storage.load_state().status, ScheduleStatus.ARMED)
 
-    def test_arming_cue_is_displayed_briefly_when_enabled(self):
+    def test_arming_cue_defaults_to_2s_and_supports_timeout_and_early_skip(self):
+        self.assertEqual(app_module.SmartPowerApp(Console(file=io.StringIO())).arming_cue_seconds, 2.0)
         self.fake_worker()
-        self.app.arming_cue_seconds = 0.05
-        self.script("n", ENTER, ENTER, "q")
-        with mock.patch.object(app_module.time, "sleep") as sleep_mock:
+        self.app.arming_cue_seconds = 2.0
+        timeouts = []
+
+        # Full 2s timeout ("" returned on Armed) -> transitions cleanly to Active Home -> Q
+        keys_timeout = ["n", ENTER, ENTER, "", "q"]
+        def reader_timeout(timeout=0.1):
+            timeouts.append(timeout)
+            if not keys_timeout:
+                raise ScriptEnded()
+            return keys_timeout.pop(0)
+
+        with mock.patch.object(app_module, "_read_key", side_effect=reader_timeout):
             self.assertEqual(self.app.run(), 0)
         self.assertIn("SCHEDULE ARMED", self.text)
-        self.assertTrue(any(call.args[0] == 0.05 for call in sleep_mock.call_args_list))
+        self.assertIn(2.0, timeouts)
+
+        # Early keypress ("x") skips Armed wait immediately and enters Active Home -> Q
+        storage.clear_state()
+        self.script("n", ENTER, ENTER, "x", "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertEqual(self._keys, [])
+
+    def test_post_action_status_screens_wait_indefinitely_until_keypress_and_exit_cleanly_on_ctrl_c(self):
+        # Empty timeouts ("", "", "") must NOT dismiss finished status; only a real keypress ("x") dismisses it.
+        storage.save_state(make_schedule(
+            pid=dead_pid(), status=ScheduleStatus.COMPLETED, error_message="Sleep completed.",
+        ))
+        self.script("", "", "", "x", "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertEqual(self._keys, [])
+        self.assertIn("Sleep completed.", self.text)
+
+        # Ctrl+C on a status screen exits cleanly with code 0.
+        storage.save_state(make_schedule(
+            pid=dead_pid(), status=ScheduleStatus.COMPLETED, error_message="Lock completed.",
+        ))
+        def ctrl_c():
+            raise KeyboardInterrupt
+        self.script("", ctrl_c)
+        self.assertEqual(self.app.run(), 0)
+
+        # Empty timeouts must not dismiss CANCELLED, SCHEDULE ENDED, spawn error, or top-level error.
+        storage.save_state(make_schedule(seconds_from_now=600, pid=self.live_pid()))
+        self.script("c", "y", "", "", "x", "q")
+        with mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        self.assertEqual(self._keys, [])
+
+        storage.save_state(make_schedule(seconds_from_now=600, pid=self.live_pid()))
+        self.script(storage.clear_state, "", "", "x", "q")
+        self.assertEqual(self.app.run(), 0)
+        self.assertEqual(self._keys, [])
+
+        with mock.patch.object(app_module.subprocess, "Popen", side_effect=OSError("no python")):
+            self.script("", "", "x")
+            self.assertFalse(self.app.spawn_worker(make_schedule()))
+        self.assertEqual(self._keys, [])
+
+        self.script("", "", "x")
+        with mock.patch.object(app_module.storage, "prune_stale_state", side_effect=RuntimeError("boom")):
+            self.assertEqual(self.app.run(), 1)
+        self.assertEqual(self._keys, [])
 
 
 class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
@@ -340,8 +397,8 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
             def stop(self):
                 pass
 
-        # Active Home (1 clear) -> E -> Setup (1 clear, 4 keypresses updated via Live) -> Review (1 clear, 2 ticks via Live) -> Esc -> Setup (1 clear) -> Esc -> Active Home (1 clear) -> Q
-        self.script("e", TAB, TAB, DOWN, DOWN, ENTER, tick_1s, tick_1s, ESC, ESC, "q")
+        # Active Home (1 clear) -> E -> Setup (1 clear, 3 keypresses updated via Live) -> Review (1 clear, 2 ticks via Live) -> Esc -> Setup (1 clear) -> Esc -> Active Home (1 clear) -> Q
+        self.script("e", TAB, DOWN, DOWN, ENTER, tick_1s, tick_1s, ESC, ESC, "q")
         with mock.patch.object(app_module, "Live", SpyLive), \
                 mock.patch.object(app_module, "datetime", FakeDateTime), \
                 mock.patch.object(app_module.composer, "datetime", FakeDateTime), \
@@ -352,8 +409,8 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
         self.assertLessEqual(clear_mock.call_count, 5)
         self.assertGreaterEqual(len(live_sessions), 3)
         self.assertTrue(all(s.kwargs.get("auto_refresh") is False for s in live_sessions))
-        # Setup session updated in place across the 4 keypresses and Review session across the 2 ticks.
-        self.assertGreaterEqual(live_sessions[1].updates, 4)
+        # Setup session updated in place across the 3 keypresses and Review session across the 2 ticks.
+        self.assertGreaterEqual(live_sessions[1].updates, 3)
         self.assertGreaterEqual(live_sessions[2].updates, 2)
 
     def test_idle_home_uses_live_updates_without_repeated_console_clear(self):
@@ -430,8 +487,8 @@ class ConflictAndCancelTests(AppTestCase):
                                              pid=other_pid, schedule_id="first"))
 
         self.fake_worker(pid=os.getpid())
-        # Conflict -> E (Edit Setup) -> TAB (Selector) -> TAB (Action) -> DOWN (Restart) -> Enter (Review) -> Enter (Confirm) -> Q
-        self.script("n", ENTER, arm_from_window_a, ENTER, "e", TAB, TAB, DOWN, ENTER, ENTER, "q")
+        # Conflict -> E (Edit Setup) -> TAB (Action) -> DOWN (Restart) -> Enter (Review) -> Enter (Confirm) -> Q
+        self.script("n", ENTER, arm_from_window_a, ENTER, "e", TAB, DOWN, ENTER, ENTER, "q")
         with mock.patch.object(app_module.subprocess, "run"):
             self.assertEqual(self.app.run(), 0)
         updated = storage.load_state()
@@ -484,8 +541,8 @@ class UnifiedEditFlowTests(AppTestCase):
         storage.save_state(original)
         self.fake_worker(pid=os.getpid())
 
-        # E (Edit Setup, focus=TIME_INPUT) -> TAB (SELECTOR) -> TAB (ACTION_LIST) -> DOWN, DOWN (Sleep) -> Enter (Review) -> tick 5s -> Enter (Confirm) -> Q
-        self.script("e", TAB, TAB, DOWN, DOWN, ENTER, tick_5s, ENTER, "q")
+        # E (Edit Setup, focus=TIME_INPUT) -> TAB (ACTION_LIST) -> DOWN, DOWN (Sleep) -> Enter (Review) -> tick 5s -> Enter (Confirm) -> Q
+        self.script("e", TAB, DOWN, DOWN, ENTER, tick_5s, ENTER, "q")
         with mock.patch.object(app_module, "datetime", FakeDateTime), \
                 mock.patch.object(app_module.composer, "datetime", FakeDateTime), \
                 mock.patch.object(app_module.subprocess, "run"):
@@ -494,7 +551,48 @@ class UnifiedEditFlowTests(AppTestCase):
         self.assertNotEqual(updated.schedule_id, "orig-act")
         self.assertEqual(updated.action, PowerActionType.SLEEP)
         self.assertEqual(updated.target_time_iso, original.target_time_iso)
+        self.assertEqual(updated.created_at_iso, original.created_at_iso)
         self.assertIn("9 minutes 55 seconds", self.text)
+
+    def test_edit_action_only_preserves_40_percent_progress_while_time_edit_resets_to_0(self):
+        # 10-minute schedule with 4 minutes elapsed (40% progress).
+        clock = [datetime(2026, 12, 12, 16, 4, 0)]
+
+        class FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        old_pid = self.live_pid()
+        original = make_schedule(action=PowerActionType.SLEEP, mode=ScheduleMode.RELATIVE,
+                                 pid=old_pid, schedule_id="orig-40pct")
+        original.created_at_iso = datetime(2026, 12, 12, 16, 0, 0).isoformat(timespec="seconds")
+        original.target_time_iso = datetime(2026, 12, 12, 16, 10, 0).isoformat(timespec="seconds")
+        storage.save_state(original)
+        self.fake_worker(pid=os.getpid())
+
+        # Action-only edit: Sleep -> Lock preserves created_at_iso (progress remains 40%).
+        self.script("e", TAB, DOWN, ENTER, ENTER, "q")
+        with mock.patch.object(app_module, "datetime", FakeDateTime), \
+                mock.patch.object(app_module.composer, "datetime", FakeDateTime), \
+                mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        updated = storage.load_state()
+        self.assertEqual(updated.action, PowerActionType.LOCK)
+        self.assertEqual(updated.created_at_iso, original.created_at_iso)
+        self.assertEqual(updated.target_time_iso, original.target_time_iso)
+        self.assertIn("40%", self.text)
+
+        # Time-modified edit resets created_at_iso to now (0% progress).
+        updated.worker_pid = self.live_pid()
+        storage.save_state(updated)
+        self.script("e", BACKSPACE, "2", "0", ENTER, ENTER, "q")
+        with mock.patch.object(app_module, "datetime", FakeDateTime), \
+                mock.patch.object(app_module.composer, "datetime", FakeDateTime), \
+                mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        reset_sched = storage.load_state()
+        self.assertEqual(reset_sched.created_at_iso, clock[0].isoformat(timespec="seconds"))
 
     def test_edit_time_switches_relative_to_exact_and_replaces_worker_atomically(self):
         old_pid = self.live_pid()
@@ -520,8 +618,8 @@ class UnifiedEditFlowTests(AppTestCase):
                                  seconds_from_now=600, pid=old_pid, schedule_id="orig-both")
         storage.save_state(original)
         self.fake_worker(pid=os.getpid())
-        # E -> BACKSPACE, BACKSPACE -> '2','0' -> TAB (selector) -> TAB (action) -> DOWN (Restart) -> Enter -> Enter -> Q
-        self.script("e", BACKSPACE, BACKSPACE, "2", "0", TAB, TAB, DOWN, ENTER, ENTER, "q")
+        # E -> BACKSPACE, BACKSPACE -> '2','0' -> TAB (action) -> DOWN (Restart) -> Enter -> Enter -> Q
+        self.script("e", BACKSPACE, BACKSPACE, "2", "0", TAB, DOWN, ENTER, ENTER, "q")
         before = datetime.now()
         with mock.patch.object(app_module.subprocess, "run"):
             self.assertEqual(self.app.run(), 0)
@@ -534,7 +632,7 @@ class UnifiedEditFlowTests(AppTestCase):
         original = make_schedule(action=PowerActionType.LOCK, seconds_from_now=600, pid=old_pid, schedule_id="keep-1")
         storage.save_state(original)
         self.fake_worker()
-        self.script("e", TAB, TAB, DOWN, ENTER, ESC, ESC, "q")
+        self.script("e", TAB, DOWN, ENTER, ESC, ESC, "q")
         self.assertEqual(self.app.run(), 0)
         self.popen.assert_not_called()
         kept = storage.load_state()
@@ -600,8 +698,8 @@ class UnifiedEditFlowTests(AppTestCase):
         original.created_at_iso = datetime(2026, 12, 12, 15, 55, 0).isoformat(timespec="seconds")
         storage.save_state(original)
         self.fake_worker()
-        # E -> TAB (selector) -> TAB (action) -> UP (Sleep) -> Enter (Review) -> clock passes target -> Enter -> Active Home -> Q
-        self.script("e", TAB, TAB, UP, ENTER, advance_past_target, ENTER, "q")
+        # E -> TAB (action) -> UP (Sleep) -> Enter (Review) -> clock passes target -> Enter -> Active Home -> Q
+        self.script("e", TAB, UP, ENTER, advance_past_target, ENTER, "q")
         with mock.patch.object(app_module, "datetime", FakeDateTime), \
                 mock.patch.object(app_module.composer, "datetime", FakeDateTime):
             self.assertEqual(self.app.run(), 0)
@@ -618,7 +716,8 @@ class ReattachEndAndCrashTests(AppTestCase):
         self.script("q")
         self.assertEqual(self.app.run(), 0)
         self.assertIn("Lock Session", self.text)
-        self.assertRegex(self.text, r"00:0[12]:\d\d")
+        self.assertIn("ACTIVE SCHEDULE", self.text)
+        self.assertNotIn("Remaining", self.text)
 
         storage.save_state(make_schedule(pid=dead_pid()))
         self.script("q")
@@ -768,6 +867,40 @@ class ReadKeyTests(unittest.TestCase):
     def test_ctrl_c_byte_raises_keyboard_interrupt(self):
         with self.assertRaises(KeyboardInterrupt):
             self.read("\x03")
+
+    def test_normalize_key_char_handles_ascii_persian_digits_and_shortcuts(self):
+        self.assertEqual(app_module.normalize_key_char("n"), "n")
+        self.assertEqual(app_module.normalize_key_char("5"), "5")
+        # Persian digits U+06F0..U+06F9 and Arabic-Indic digits U+0660..U+0669
+        for i in range(10):
+            self.assertEqual(app_module.normalize_key_char(chr(0x06F0 + i)), str(i))
+            self.assertEqual(app_module.normalize_key_char(chr(0x0660 + i)), str(i))
+        # Persian layout shortcut keys map to Latin shortcuts
+        persian_map = {
+            "\u0636": "Q",
+            "\u062b": "E",
+            "\u0632": "C",
+            "\u062f": "N",
+            "\u0626": "M",
+            "\u063a": "Y",
+            "\u0631": "V",
+        }
+        for fa_ch, latin in persian_map.items():
+            with self.subTest(ch=fa_ch, expected=latin):
+                self.assertEqual(app_module.normalize_key_char(fa_ch), latin)
+                self.assertEqual(self.read(fa_ch), latin)
+
+    def test_normalize_key_char_uses_vk_lookup_for_other_non_latin_layouts(self):
+        # Simulated Cyrillic 'q' (\u0439) resolved via Win32 VkKeyScanExW helper.
+        with mock.patch.object(app_module, "_vk_lookup_latin", return_value="Q"):
+            self.assertEqual(app_module.normalize_key_char("\u0439"), "Q")
+
+    def test_persian_shortcuts_and_digits_work_end_to_end(self):
+        # Verify _read_key normalizes Persian 'N' (\u062f), digits '2' (\u06f2), '5' (\u06f5), 'Q' (\u0636).
+        self.assertEqual(self.read("\u062f"), "N")
+        self.assertEqual(self.read("\u06f2"), "2")
+        self.assertEqual(self.read("\u06f5"), "5")
+        self.assertEqual(self.read("\u0636"), "Q")
 
 
 if __name__ == "__main__":

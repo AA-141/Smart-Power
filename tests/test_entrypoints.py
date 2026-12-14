@@ -49,8 +49,8 @@ class ErrorBoundaryTests(unittest.TestCase):
 
 
 class SourceHygieneTests(unittest.TestCase):
-    def test_release_version_is_0_2_0(self):
-        self.assertEqual(smart_power.__version__, "0.2.0")
+    def test_release_version_is_0_2_1(self):
+        self.assertEqual(smart_power.__version__, "0.2.1")
 
     def test_source_files_are_ascii_only(self):
         offenders = []

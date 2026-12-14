@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+import unicodedata
 import uuid
 from datetime import datetime, timedelta
 from enum import Enum
@@ -29,6 +30,15 @@ except ImportError:  # pragma: no cover - non-Windows fallback for tests
     msvcrt = None
 
 VK_SHIFT = 0x10
+_PERSIAN_SHORTCUT_FALLBACK = {
+    "\u0636": "Q",
+    "\u062b": "E",
+    "\u0632": "C",
+    "\u062f": "N",
+    "\u0626": "M",
+    "\u063a": "Y",
+    "\u0631": "V",
+}
 
 
 class Screen(Enum):
@@ -61,6 +71,60 @@ def _is_shift_pressed() -> bool:
         return False
 
 
+def _vk_lookup_latin(ch: str) -> Optional[str]:
+    if os.name != "nt":
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.argtypes = []
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        user32.GetWindowThreadProcessId.restype = ctypes.c_uint32
+        user32.GetKeyboardLayout.argtypes = [ctypes.c_uint32]
+        user32.GetKeyboardLayout.restype = ctypes.c_void_p
+        user32.GetKeyboardLayoutList.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
+        user32.GetKeyboardLayoutList.restype = ctypes.c_int
+        user32.VkKeyScanExW.argtypes = [ctypes.c_wchar, ctypes.c_void_p]
+        user32.VkKeyScanExW.restype = ctypes.c_short
+
+        hkls: List[int] = []
+        hwnd = user32.GetForegroundWindow()
+        if hwnd:
+            tid = user32.GetWindowThreadProcessId(hwnd, None)
+            fg_hkl = user32.GetKeyboardLayout(tid)
+            if fg_hkl:
+                hkls.append(int(fg_hkl))
+        count = user32.GetKeyboardLayoutList(0, None)
+        if count > 0:
+            buf = (ctypes.c_void_p * count)()
+            got = user32.GetKeyboardLayoutList(count, buf)
+            for idx in range(got):
+                hkl = int(buf[idx])
+                if hkl and hkl not in hkls:
+                    hkls.append(hkl)
+        for hkl in hkls:
+            res = user32.VkKeyScanExW(ch, hkl)
+            if res != -1:
+                vk = res & 0xFF
+                if 0x41 <= vk <= 0x5A:
+                    return chr(vk)
+    except Exception:
+        return None
+    return None
+
+
+def normalize_key_char(ch: str) -> str:
+    if not ch or len(ch) != 1 or ord(ch) < 128:
+        return ch
+    digit = unicodedata.digit(ch, None)
+    if digit is not None:
+        return str(digit)
+    latin = _vk_lookup_latin(ch)
+    if latin is not None:
+        return latin
+    return _PERSIAN_SHORTCUT_FALLBACK.get(ch, ch)
+
+
 def _read_key(timeout: float = 0.1) -> str:
     if msvcrt is None:
         time.sleep(timeout)
@@ -90,13 +154,20 @@ def _read_key(timeout: float = 0.1) -> str:
                         return "SHIFT_TAB"
                     return ""
                 return "ESC"
-            return ch
+            return normalize_key_char(ch)
         time.sleep(0.02)
     return ""
 
 
+def _wait_for_keypress() -> str:
+    while True:
+        key = _read_key(timeout=0.5)
+        if key:
+            return key
+
+
 class SmartPowerApp:
-    def __init__(self, console: Optional[Console] = None, arming_cue_seconds: float = 0.6):
+    def __init__(self, console: Optional[Console] = None, arming_cue_seconds: float = 2.0):
         self.console = console or Console()
         self.actions: List[PowerActionHandler] = registry.all_actions()
         self.arming_cue_seconds = max(0.0, float(arming_cue_seconds))
@@ -127,7 +198,10 @@ class SmartPowerApp:
                     unicode_ok=self._unicode(),
                 )
             )
-            _read_key(timeout=30)
+            try:
+                _wait_for_keypress()
+            except KeyboardInterrupt:
+                return 0
             return 1
 
     def _loop(self) -> int:
@@ -195,12 +269,22 @@ class SmartPowerApp:
                             screen = Screen.CONFLICT
                             continue
 
+                    preserve_created = (
+                        draft.editing_schedule_id is not None
+                        and not draft.time_modified
+                        and live_existing is not None
+                    )
+                    created_at_iso = (
+                        live_existing.created_at_iso
+                        if preserve_created
+                        else now.isoformat(timespec="seconds")
+                    )
                     schedule = ActiveSchedule(
                         schedule_id=f"sp-{uuid.uuid4().hex[:8]}",
                         action=PowerActionType(action.action_id),
                         mode=draft.mode,
                         target_time_iso=final_target.isoformat(timespec="seconds"),
-                        created_at_iso=now.isoformat(timespec="seconds"),
+                        created_at_iso=created_at_iso,
                         status=ScheduleStatus.ARMED,
                     )
                     storage.save_state(schedule)
@@ -215,7 +299,7 @@ class SmartPowerApp:
                                     unicode_ok=self._unicode(),
                                 )
                             )
-                            time.sleep(min(0.9, self.arming_cue_seconds))
+                            _read_key(timeout=self.arming_cue_seconds)
                         active = storage.load_state() or schedule
                         draft = None
                         screen = Screen.HOME
@@ -463,7 +547,7 @@ class SmartPowerApp:
             )
         )
         storage.clear_state()
-        _read_key(timeout=8)
+        _wait_for_keypress()
 
     def _run_active_home(
         self, schedule: ActiveSchedule
@@ -497,7 +581,7 @@ class SmartPowerApp:
                             unicode_ok=unicode_ok,
                         )
                     )
-                    _read_key(timeout=5)
+                    _wait_for_keypress()
                     return Screen.HOME, None, None
                 if not current.is_live:
                     live.stop()
@@ -580,7 +664,7 @@ class SmartPowerApp:
                     unicode_ok=self._unicode(),
                 )
             )
-            _read_key(timeout=10)
+            _wait_for_keypress()
             return False
 
     def _stop_schedule(self, schedule: ActiveSchedule, show_panel: bool) -> None:
@@ -616,7 +700,7 @@ class SmartPowerApp:
                     unicode_ok=self._unicode(),
                 )
             )
-            _read_key(timeout=4)
+            _wait_for_keypress()
 
     def cancel_schedule(self, schedule: ActiveSchedule) -> None:
         self._stop_schedule(schedule, show_panel=True)

@@ -47,9 +47,30 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(getattr(theme, name), value, name)
 
     def test_derived_tints_exist_and_are_hex_colors(self):
-        for name in ("SURFACE_BG", "BORDER_DIM", "FOCUS_BG", "MUTED_TEXT"):
+        for name in ("SURFACE_BG", "BORDER_DIM", "FOCUS_BG", "ACTIVE_PILL_BG", "ACTIVE_PILL_FG", "MUTED_TEXT"):
             value = getattr(theme, name)
             self.assertTrue(value.startswith("#") and len(value) == 7, f"{name}={value}")
+        self.assertEqual(theme.FOCUS_BG, "#1d4ed8")
+        self.assertEqual(theme.ACTIVE_PILL_BG, "#38bdf8")
+        self.assertEqual(theme.ACTIVE_PILL_FG, "#000000")
+
+    def test_upgraded_action_icons_and_ascii_fallbacks(self):
+        expected_unicode = {
+            "action_shutdown": "\u23fb",
+            "action_restart": "\u21bb",
+            "action_sleep": "\u263e",
+            "action_lock": "\U0001f512",
+        }
+        expected_ascii = {
+            "action_shutdown": "[X]",
+            "action_restart": "[R]",
+            "action_sleep": "[Z]",
+            "action_lock": "[L]",
+        }
+        for key, glyph in expected_unicode.items():
+            self.assertEqual(theme.UNICODE_GLYPHS[key], glyph, key)
+        for key, glyph in expected_ascii.items():
+            self.assertEqual(theme.ASCII_GLYPHS[key], glyph, key)
 
     def test_unicode_and_ascii_glyph_tables_have_matching_keys(self):
         self.assertEqual(set(theme.UNICODE_GLYPHS.keys()), set(theme.ASCII_GLYPHS.keys()))
@@ -165,8 +186,12 @@ class ScreenFrameTests(unittest.TestCase):
         for fragment in ("SMART POWER", f"v{__version__}", "HOME", "02:30 PM", "Body line", "N New"):
             self.assertIn(fragment, plain)
         lines = plain.splitlines()
+        self.assertGreaterEqual(len(lines), 22)
         self.assertLessEqual(len(lines), 24)
         self.assertTrue(all(len(line) <= 80 for line in lines))
+        # Interior dividers (excluding top/bottom box borders) must stay on exactly 2 single lines.
+        rule_lines = [line for line in lines[1:-1] if theme.UNICODE_GLYPHS["rule"] * 10 in line]
+        self.assertEqual(len(rule_lines), 2)
 
         colored = render(frame, width=80, height=24, color=True)
         self.assertIn(BLACK_BG_ANSI, colored)
@@ -182,8 +207,11 @@ class ScreenFrameTests(unittest.TestCase):
         )
         plain = render(frame, width=160, height=45, color=False)
         self.assertIn("Centered body", plain)
+        lines = plain.splitlines()
+        self.assertGreaterEqual(len(lines), 26)
+        self.assertLessEqual(len(lines), 28)
         # Centered card should leave leading spaces on a 160-column terminal.
-        non_empty = [line for line in plain.splitlines() if "SMART POWER" in line]
+        non_empty = [line for line in lines if "SMART POWER" in line]
         self.assertEqual(len(non_empty), 1)
         self.assertGreater(len(non_empty[0]) - len(non_empty[0].lstrip()), 10)
 

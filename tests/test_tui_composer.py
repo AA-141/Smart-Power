@@ -28,10 +28,10 @@ class PresetAndSelectorTests(unittest.TestCase):
         self.assertFalse(composer.is_selector_active(ComposerDraft(mode=ScheduleMode.RELATIVE, time_text="7:13")))
 
     def test_is_selector_active_exact_12h_vs_24h(self):
-        for text in ("", "1", "4", "9:30", "12", "12:45"):
+        for text in ("", "1", "4", "9:30", "12", "12:45", "1234", "0930", "1275"):
             with self.subTest(active=text):
                 self.assertTrue(composer.is_selector_active(ComposerDraft(mode=ScheduleMode.EXACT, time_text=text)))
-        for text in ("0", "0:15", "00:00", "13", "16", "16:30", "23:59", "24"):
+        for text in ("0", "0:15", "00:00", "13", "16", "16:30", "23:59", "24", "1630", "0015", "0000", "143", "030", "2500"):
             with self.subTest(inactive=text):
                 self.assertFalse(composer.is_selector_active(ComposerDraft(mode=ScheduleMode.EXACT, time_text=text)))
 
@@ -139,13 +139,52 @@ class ParseComposerTimeTests(unittest.TestCase):
                 self.assertIn(fragment, p.preview_text)
 
     def test_exact_invalid_values(self):
-        for text in ("", "24", "24:00", "25:00", "9:75", "16:60", "9:", "9:3", "16:5"):
+        for text in ("", "24", "24:00", "25:00", "9:75", "16:60", "9:", "9:3", "16:5", "143", "030", "2500", "1275"):
             with self.subTest(text=text):
                 p = composer.parse_composer_time(
                     ComposerDraft(mode=ScheduleMode.EXACT, time_text=text), self.now
                 )
                 self.assertFalse(p.valid)
                 self.assertTrue(p.error_text)
+
+    def test_exact_four_digit_hhmm_shorthand_and_relative_1200_minutes(self):
+        # 12h 4-digit Exact inputs keep AM/PM active
+        p_1234 = composer.parse_composer_time(
+            ComposerDraft(mode=ScheduleMode.EXACT, time_text="1234", period="PM", period_touched=True), self.now
+        )
+        self.assertTrue(p_1234.valid)
+        self.assertTrue(p_1234.selector_active)
+        self.assertEqual((p_1234.exact_target.hour, p_1234.exact_target.minute), (12, 34))
+
+        p_0930 = composer.parse_composer_time(
+            ComposerDraft(mode=ScheduleMode.EXACT, time_text="0930", period="PM", period_touched=True), self.now
+        )
+        self.assertTrue(p_0930.valid)
+        self.assertTrue(p_0930.selector_active)
+        self.assertEqual((p_0930.exact_target.hour, p_0930.exact_target.minute), (21, 30))
+
+        # 24h 4-digit Exact inputs auto-disable AM/PM
+        for text, expected_hm in (("1630", (16, 30)), ("0015", (0, 15)), ("0000", (0, 0))):
+            with self.subTest(text=text):
+                p = composer.parse_composer_time(ComposerDraft(mode=ScheduleMode.EXACT, time_text=text), self.now)
+                self.assertTrue(p.valid)
+                self.assertFalse(p.selector_active)
+                self.assertEqual((p.exact_target.hour, p.exact_target.minute), expected_hm)
+
+        # Ambiguous 3-digit Exact input tells user to use 4 digits or ':'
+        p_143 = composer.parse_composer_time(ComposerDraft(mode=ScheduleMode.EXACT, time_text="143"), self.now)
+        self.assertFalse(p_143.valid)
+        self.assertIn("4 digits", p_143.error_text)
+        self.assertIn(":", p_143.error_text)
+
+        # Relative 1200 + min remains 20 hours (FR-007)
+        p_rel = composer.parse_composer_time(
+            ComposerDraft(mode=ScheduleMode.RELATIVE, time_text="1200", unit="min"), self.now
+        )
+        self.assertTrue(p_rel.valid)
+        self.assertTrue(p_rel.selector_active)
+        self.assertEqual(p_rel.duration_seconds, 1200 * 60)
+        self.assertIn("20h", p_rel.preview_text)
 
     def test_edit_draft_preserves_original_target_when_time_unmodified(self):
         actions = registry.all_actions()
@@ -194,13 +233,12 @@ class HandleComposerKeyTests(unittest.TestCase):
             self.assertEqual(draft.focus, ComposerFocus.TIME_INPUT)
         self.assertEqual(draft.time_text, "7:13")
 
-    def test_tab_space_and_shift_tab_cycle_skipping_inactive_sections(self):
-        # Relative with active selector: TAB_BAR -> QUICK_PRESETS -> TIME_INPUT -> SELECTOR -> ACTION_LIST -> TAB_BAR
+    def test_tab_space_and_shift_tab_cycle_excludes_selector(self):
+        # Relative: TAB_BAR -> QUICK_PRESETS -> TIME_INPUT -> ACTION_LIST -> TAB_BAR (never stops on SELECTOR).
         draft = ComposerDraft(focus=ComposerFocus.TAB_BAR, time_text="15")
         expected = [
             ComposerFocus.QUICK_PRESETS,
             ComposerFocus.TIME_INPUT,
-            ComposerFocus.SELECTOR,
             ComposerFocus.ACTION_LIST,
             ComposerFocus.TAB_BAR,
         ]
@@ -214,18 +252,40 @@ class HandleComposerKeyTests(unittest.TestCase):
         composer.handle_composer_key(draft, "SHIFT_TAB", 4, self.now)
         self.assertEqual(draft.focus, ComposerFocus.TAB_BAR)
 
-        # Relative with H:MM skips SELECTOR
-        draft.time_text = "1:30"
+        # From inside SELECTOR (entered via RIGHT), TAB/SPACE goes to ACTION_LIST, SHIFT_TAB goes to QUICK_PRESETS.
         draft.focus = ComposerFocus.TIME_INPUT
+        composer.handle_composer_key(draft, "RIGHT", 4, self.now)
+        self.assertEqual(draft.focus, ComposerFocus.SELECTOR)
         composer.handle_composer_key(draft, "TAB", 4, self.now)
         self.assertEqual(draft.focus, ComposerFocus.ACTION_LIST)
 
-        # Exact 24h skips QUICK_PRESETS and SELECTOR
-        draft_ex = ComposerDraft(mode=ScheduleMode.EXACT, time_text="16", focus=ComposerFocus.TAB_BAR)
+        draft.focus = ComposerFocus.SELECTOR
+        composer.handle_composer_key(draft, "SPACE", 4, self.now)
+        self.assertEqual(draft.focus, ComposerFocus.ACTION_LIST)
+
+        draft.focus = ComposerFocus.SELECTOR
+        composer.handle_composer_key(draft, "SHIFT_TAB", 4, self.now)
+        self.assertEqual(draft.focus, ComposerFocus.QUICK_PRESETS)
+
+        # Exact with active 12h selector also skips SELECTOR in main cycle and leaves SELECTOR cleanly.
+        draft_ex = ComposerDraft(mode=ScheduleMode.EXACT, time_text="4", focus=ComposerFocus.TAB_BAR)
         composer.handle_composer_key(draft_ex, "TAB", 4, self.now)
         self.assertEqual(draft_ex.focus, ComposerFocus.TIME_INPUT)
         composer.handle_composer_key(draft_ex, "TAB", 4, self.now)
         self.assertEqual(draft_ex.focus, ComposerFocus.ACTION_LIST)
+        draft_ex.focus = ComposerFocus.TIME_INPUT
+        composer.handle_composer_key(draft_ex, "RIGHT", 4, self.now)
+        self.assertEqual(draft_ex.focus, ComposerFocus.SELECTOR)
+        composer.handle_composer_key(draft_ex, "SHIFT_TAB", 4, self.now)
+        self.assertEqual(draft_ex.focus, ComposerFocus.TAB_BAR)
+
+    def test_up_and_down_never_jump_sections_from_tab_bar_or_quick_presets(self):
+        for focus in (ComposerFocus.TAB_BAR, ComposerFocus.QUICK_PRESETS):
+            for key in ("UP", "DOWN"):
+                with self.subTest(focus=focus, key=key):
+                    draft = ComposerDraft(mode=ScheduleMode.RELATIVE, focus=focus, time_text="15")
+                    composer.handle_composer_key(draft, key, 4, self.now)
+                    self.assertEqual(draft.focus, focus)
 
     def test_m_switches_tabs_and_exact_create_starts_empty_c1(self):
         draft = ComposerDraft(action_index=2)
@@ -317,6 +377,44 @@ class HandleComposerKeyTests(unittest.TestCase):
         self.assertFalse(draft.time_modified)
         res = composer.handle_composer_key(draft, "ENTER", 4, self.now)
         self.assertEqual(res, "SUBMIT")
+
+    def test_quick_enter_applies_highlighted_preset_when_empty_and_preserves_custom_duration(self):
+        # Cleared Duration + Enter on Quick (15m highlighted) applies 15m and submits.
+        draft = ComposerDraft(
+            mode=ScheduleMode.RELATIVE, time_text="", unit="hr", preset_index=0,
+            focus=ComposerFocus.QUICK_PRESETS,
+        )
+        res = composer.handle_composer_key(draft, "ENTER", 4, self.now)
+        self.assertEqual(res, "SUBMIT")
+        self.assertEqual(draft.time_text, "15")
+        self.assertEqual(draft.unit, "min")
+        self.assertTrue(draft.time_modified)
+
+        # Custom Duration ("25") preserved when returning to Quick without toggling presets.
+        draft_custom = ComposerDraft(
+            mode=ScheduleMode.RELATIVE, time_text="25", unit="min", preset_index=0,
+            focus=ComposerFocus.QUICK_PRESETS,
+        )
+        res_custom = composer.handle_composer_key(draft_custom, "ENTER", 4, self.now)
+        self.assertEqual(res_custom, "SUBMIT")
+        self.assertEqual(draft_custom.time_text, "25")
+
+    def test_exact_four_digit_stepping_and_colonless_max_length(self):
+        d1 = ComposerDraft(mode=ScheduleMode.EXACT, time_text="1234", focus=ComposerFocus.TIME_INPUT)
+        composer.handle_composer_key(d1, "UP", 4, self.now)
+        self.assertEqual(d1.time_text, "12:35")
+
+        d2 = ComposerDraft(
+            mode=ScheduleMode.EXACT, time_text="1159", period="AM", period_touched=True,
+            focus=ComposerFocus.TIME_INPUT,
+        )
+        composer.handle_composer_key(d2, "UP", 4, self.now)
+        self.assertEqual((d2.time_text, d2.period, d2.period_touched), ("12:00", "PM", True))
+
+        # Colonless input caps at 4 digits; with colon caps at 5 chars.
+        d3 = ComposerDraft(mode=ScheduleMode.EXACT, time_text="1630", focus=ComposerFocus.TIME_INPUT)
+        composer.handle_composer_key(d3, "9", 4, self.now)
+        self.assertEqual(d3.time_text, "1630")
 
 
 if __name__ == "__main__":

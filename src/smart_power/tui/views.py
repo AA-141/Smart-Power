@@ -1,4 +1,4 @@
-"""Pure v0.2.0 TUI screen views built on shared screen_frame and theme primitives."""
+"""Pure v0.2.1 TUI screen views built on shared screen_frame and theme primitives."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Tuple, Union
 
 from rich.align import Align
+from rich.cells import cell_len
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
@@ -34,6 +35,14 @@ def _action_info(schedule: ActiveSchedule, actions: Sequence[PowerActionHandler]
 def _action_glyph(action_id: str, unicode_ok: bool) -> str:
     g = theme.glyphs(unicode_ok)
     return g.get(f"action_{action_id}", g["dot"])
+
+
+def _padded_action_icon(action_id: str, unicode_ok: bool) -> str:
+    glyph = _action_glyph(action_id, unicode_ok)
+    if not unicode_ok:
+        return glyph
+    # Pad 1-cell Unicode icons so they share a 2-cell column with 2-cell lock emoji.
+    return glyph + (" " * max(0, 2 - cell_len(glyph)))
 
 
 def home_idle_view(
@@ -66,7 +75,7 @@ def home_idle_view(
         row.append(f"[{hotkey}] ", style=f"bold {theme.TITLE_PURPLE if is_sel else theme.ACCENT_BLUE} {row_bg}")
         row.append(f"{label:<14}", style=f"bold {theme.PRIMARY_TEXT} {row_bg}" if is_sel else f"{theme.PRIMARY_TEXT} {row_bg}")
         if not compact:
-            row.append(f" {desc}", style=f"{theme.DIM_TEXT} {row_bg}")
+            row.append(f" {desc}", style=f"{theme.PRIMARY_TEXT if is_sel else theme.DIM_TEXT} {row_bg}")
         menu.add_row(row)
 
     rows: List[RenderableType] = [Align.center(badge)]
@@ -135,7 +144,6 @@ def home_active_view(
     action_line = Text(justify="center", no_wrap=True, overflow="ellipsis")
     action_line.append(f"{icon} ", style=f"bold {icon_color} {bg}")
     action_line.append(label, style=f"bold {theme.PRIMARY_TEXT} {bg}")
-    action_line.append(f"  |  Remaining {countdown_text}", style=f"{theme.DIM_TEXT} {bg}")
 
     target_line = Text(
         f"Runs at {timing.format_target(schedule.target_datetime)}",
@@ -152,8 +160,12 @@ def home_active_view(
     if compact:
         rows.append(Align.center(Text(countdown_text, style=digit_style)))
     else:
+        rows.append(Text("", style=bg))
         rows.append(Align.center(components.big_digits(countdown_text, style=digit_style, unicode_ok=unicode_ok)))
+        rows.append(Text("", style=bg))
     rows.append(Align.center(bar))
+    if not compact:
+        rows.append(Text("", style=bg))
     rows.append(Align.center(action_line))
     rows.append(Align.center(target_line))
 
@@ -191,46 +203,51 @@ def setup_view(
 
     # Browser-style mode tabs
     tab_row = Text(no_wrap=True, overflow="ellipsis")
-    tab_marker = f"{g['pointer']} " if draft.focus == ComposerFocus.TAB_BAR else "  "
+    tab_focused = draft.focus == ComposerFocus.TAB_BAR
+    tab_marker = f"{g['pointer']} " if tab_focused else "  "
     tab_row.append(tab_marker, style=f"bold {theme.ACCENT_BLUE} {bg}")
-    rel_style = (
-        f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
-        if is_relative
-        else f"{theme.MUTED_TEXT} {bg}"
+    active_tab_style = (
+        f"bold {theme.ACTIVE_PILL_FG} on {theme.ACTIVE_PILL_BG}"
+        if tab_focused
+        else f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
     )
-    ex_style = (
-        f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
-        if not is_relative
-        else f"{theme.MUTED_TEXT} {bg}"
-    )
-    tab_row.append(" [ Relative ] ", style=rel_style)
+    inactive_tab_style = f"{theme.MUTED_TEXT} {bg}"
+    tab_row.append("  Relative  " if is_relative else "[ Relative ]", style=active_tab_style if is_relative else inactive_tab_style)
     tab_row.append("  ", style=bg)
-    tab_row.append(" [ Exact ] ", style=ex_style)
+    tab_row.append("  Exact  " if not is_relative else "[ Exact ]", style=active_tab_style if not is_relative else inactive_tab_style)
     if not compact:
         tab_row.append("   (M to switch)", style=f"{theme.MUTED_TEXT} {bg}")
 
     rows: List[RenderableType] = [tab_row]
+    if not compact:
+        rows.append(Text("", style=bg))
 
-    # Quick presets row (Relative tab only, rendered above Duration per FR-002)
+    # Quick presets row (Relative tab only, rendered above Duration)
     if is_relative:
         quick_row = Text(no_wrap=True, overflow="ellipsis")
         q_focused = draft.focus == ComposerFocus.QUICK_PRESETS
-        quick_row.append(f"{g['pointer']} " if q_focused else "  ", style=f"bold {theme.ACCENT_BLUE} {bg}")
+        quick_row.append(f"{g['pointer']} " if q_focused else "  ", style=f"bold {theme.ACCENT_BLUE} {bg}" if q_focused else bg)
         quick_row.append("Quick:    ", style=f"bold {theme.ACCENT_BLUE} {bg}" if q_focused else f"{theme.DIM_TEXT} {bg}")
+        raw_time = draft.time_text.strip()
         for idx, preset in enumerate(QUICK_PRESETS):
-            selected = idx == draft.preset_index and draft.time_text == preset.text and (
+            matches = bool(raw_time) and raw_time == preset.text and (
                 ":" in preset.text or draft.unit == preset.unit
             )
             if q_focused and idx == draft.preset_index:
+                p_style = f"bold {theme.ACTIVE_PILL_FG} on {theme.ACTIVE_PILL_BG}"
+                pill = f" {preset.label} "
+            elif matches:
                 p_style = f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
-            elif selected:
-                p_style = f"bold {theme.ACCENT_BLUE} {bg}"
+                pill = f" {preset.label} "
             else:
-                p_style = f"{theme.DIM_TEXT} {bg}"
-            quick_row.append(f"[{preset.label}]", style=p_style)
+                p_style = f"{theme.MUTED_TEXT} {bg}"
+                pill = f"[{preset.label}]"
+            quick_row.append(pill, style=p_style)
             if idx < len(QUICK_PRESETS) - 1:
                 quick_row.append(" ", style=bg)
         rows.append(quick_row)
+        if not compact:
+            rows.append(Text("", style=bg))
 
     # Time input + adjacent dynamic selector with comfortable spacing
     input_row = Text(no_wrap=True, overflow="ellipsis")
@@ -249,27 +266,39 @@ def setup_view(
         if has_error:
             box_style = f"bold {theme.WARNING_ORANGE} on {theme.SURFACE_BG}"
         elif t_focused:
-            box_style = f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
+            box_style = f"bold {theme.ACTIVE_PILL_FG} on {theme.ACTIVE_PILL_BG}"
         else:
             box_style = f"bold {theme.PRIMARY_TEXT} on {theme.SURFACE_BG}"
     else:
         placeholder = "e.g. 25 or 1:30" if is_relative else "4 or 16:30"
         val_display = f" {placeholder} "
-        box_style = f"{theme.MUTED_TEXT} on {theme.FOCUS_BG if t_focused else theme.SURFACE_BG}"
+        box_style = (
+            f"{theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
+            if t_focused
+            else f"{theme.MUTED_TEXT} on {theme.SURFACE_BG}"
+        )
     input_row.append(f"[{val_display:<11}]", style=box_style)
-    input_row.append("   ", style=bg)  # Comfortable spacing between input and selector
+    input_row.append("   ", style=bg)
 
     if is_relative:
         if preview.selector_active:
-            sel_style = f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}" if s_focused else f"bold {theme.ACCENT_BLUE} on {theme.SURFACE_BG}"
-            sel_text = f" {draft.unit} ({'min/hr'}) " if not compact else f" {draft.unit} "
+            sel_style = (
+                f"bold {theme.ACTIVE_PILL_FG} on {theme.ACTIVE_PILL_BG}"
+                if s_focused
+                else f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
+            )
+            sel_text = f" {draft.unit} (min/hr) " if not compact else f" {draft.unit} "
             input_row.append(f"[{sel_text}]", style=sel_style)
         else:
             input_row.append("[ min/hr (H:MM) ]", style=f"{theme.MUTED_TEXT} {bg}")
     else:
         if preview.selector_active:
             period_label = preview.effective_period or draft.period
-            sel_style = f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}" if s_focused else f"bold {theme.ACCENT_BLUE} on {theme.SURFACE_BG}"
+            sel_style = (
+                f"bold {theme.ACTIVE_PILL_FG} on {theme.ACTIVE_PILL_BG}"
+                if s_focused
+                else f"bold {theme.PRIMARY_TEXT} on {theme.FOCUS_BG}"
+            )
             input_row.append(f"[ {period_label} ]", style=sel_style)
         else:
             input_row.append("[ AM/PM (24h) ]", style=f"{theme.MUTED_TEXT} {bg}")
@@ -285,9 +314,11 @@ def setup_view(
     elif draft.time_text:
         preview_row.append(f"{g['warn']} {preview.error_text}", style=f"bold {theme.WARNING_ORANGE} {bg}")
     else:
-        hint = "Type digits or press Up/Down" if is_relative else "Type hour (4 or 16:30) or press Up/Down"
+        hint = "Type digits or press Up/Down" if is_relative else "Type hour (4, 1630, or 16:30) or press Up/Down"
         preview_row.append(hint, style=f"{theme.DIM_TEXT} {bg}")
     rows.append(preview_row)
+    if not compact:
+        rows.append(Text("", style=bg))
 
     # Power Action section
     a_focused = draft.focus == ComposerFocus.ACTION_LIST
@@ -299,19 +330,22 @@ def setup_view(
     for idx, action in enumerate(actions):
         is_sel = idx == draft.action_index
         row = Text(no_wrap=True, overflow="ellipsis")
-        row_bg = f"on {theme.FOCUS_BG}" if (a_focused and is_sel) else bg
+        if a_focused and is_sel:
+            row_bg = f"on {theme.FOCUS_BG}"
+        elif is_sel:
+            row_bg = f"on {theme.SURFACE_BG}"
+        else:
+            row_bg = bg
         marker = f"  {g['pointer']} " if is_sel else "    "
-        icon = _action_glyph(action.action_id, unicode_ok)
+        icon = _padded_action_icon(action.action_id, unicode_ok)
         icon_color = theme.WARNING_ORANGE if action.is_destructive else theme.ACCENT_BLUE
-        row.append(marker, style=f"bold {theme.ACCENT_BLUE if is_sel else theme.DIM_TEXT} {row_bg}")
+        row.append(marker, style=f"bold {theme.ACCENT_BLUE if is_sel else theme.MUTED_TEXT} {row_bg}")
         row.append(f"{icon} ", style=f"bold {icon_color} {row_bg}")
-        name_style = f"bold {theme.PRIMARY_TEXT} {row_bg}" if is_sel else f"{theme.DIM_TEXT} {row_bg}"
+        name_style = f"bold {theme.PRIMARY_TEXT} {row_bg}" if is_sel else f"{theme.MUTED_TEXT} {row_bg}"
         row.append(f"{action.display_name:<16}", style=name_style)
         if not compact:
-            tag = "[power] " if action.is_destructive else "[safe]  "
-            tag_color = theme.WARNING_ORANGE if action.is_destructive else theme.SUCCESS_GREEN
-            row.append(tag, style=f"{tag_color} {row_bg}")
-            row.append(action.description, style=f"{theme.MUTED_TEXT if not is_sel else theme.DIM_TEXT} {row_bg}")
+            desc_color = theme.PRIMARY_TEXT if (a_focused and is_sel) else (theme.DIM_TEXT if is_sel else theme.MUTED_TEXT)
+            row.append(action.description, style=f"{desc_color} {row_bg}")
         rows.append(row)
 
     title = "EDIT SCHEDULE" if draft.editing_schedule_id else "NEW SCHEDULE"
@@ -448,7 +482,7 @@ def arming_cue_view(
     return components.screen_frame(
         Group(Align.center(headline), Align.center(sub)),
         title="SCHEDULE ARMED",
-        hints="Starting live countdown...",
+        hints="Starting countdown in 2s... Press any key to continue now.",
         now=now,
         console_size=console_size,
         border_style=theme.SUCCESS_GREEN,

@@ -8,7 +8,7 @@ from rich.console import Console
 from src.smart_power import __version__
 from src.smart_power.actions import registry
 from src.smart_power.core.models import PowerActionType, ScheduleMode, ScheduleStatus
-from src.smart_power.tui import composer, theme, views
+from src.smart_power.tui import components, composer, theme, views
 from src.smart_power.tui.composer import ComposerDraft, ComposerFocus
 from tests.helpers import make_schedule
 
@@ -49,8 +49,12 @@ class HomeViewsTests(unittest.TestCase):
     def test_home_active_normal_shows_big_digits_progress_pulse_action_and_hints(self):
         sched = self.schedule(125, action=PowerActionType.SHUTDOWN)
         text = render(views.home_active_view(sched, self.actions, now=self.now, frame=1, console_size=(80, 24)))
-        for fragment in ("00:02:05", "Shutdown System", "Runs at", "%", "Edit", "Cancel", "Hide", "E", "Q"):
+        for fragment in ("Shutdown System", "Runs at", "%", "Edit", "Cancel", "Hide", "E", "Q"):
             self.assertIn(fragment, text)
+        # FR-011: no redundant small 'Remaining' text when big countdown digits are rendered.
+        self.assertNotIn("Remaining", text)
+        expected_digits = render(components.big_digits("00:02:05", unicode_ok=True), width=80).splitlines()[0].strip()
+        self.assertIn(expected_digits, text)
         self.assertNotIn("GRACE PERIOD", text)
         colored = render(
             views.home_active_view(sched, self.actions, now=self.now, frame=1, console_size=(80, 24)),
@@ -62,7 +66,9 @@ class HomeViewsTests(unittest.TestCase):
         sched = self.schedule(45, action=PowerActionType.LOCK)
         plain = render(views.home_active_view(sched, self.actions, now=self.now, frame=0, console_size=(80, 24)))
         self.assertIn("FINAL MINUTE", plain)
-        self.assertIn("00:00:45", plain)
+        self.assertNotIn("Remaining", plain)
+        expected_digits = render(components.big_digits("00:00:45", unicode_ok=True), width=80).splitlines()[0].strip()
+        self.assertIn(expected_digits, plain)
         colored = render(
             views.home_active_view(sched, self.actions, now=self.now, frame=0, console_size=(80, 24)),
             color=True,
@@ -85,7 +91,8 @@ class HomeViewsTests(unittest.TestCase):
     def test_home_active_expired_never_shows_negative_time(self):
         sched = self.schedule(-30)
         text = render(views.home_active_view(sched, self.actions, now=self.now, frame=0, console_size=(80, 24)))
-        self.assertIn("00:00:00", text)
+        zero_digits = render(components.big_digits("00:00:00", unicode_ok=True), width=80).splitlines()[0].strip()
+        self.assertIn(zero_digits, text)
         self.assertNotIn("-00", text)
 
     def test_home_active_uses_display_name_for_all_actions_and_fallback_for_unknown(self):
@@ -141,6 +148,55 @@ class SetupViewTests(unittest.TestCase):
         colored = render(views.setup_view(draft, preview, self.actions, now=self.now), color=True)
         self.assertIn(ORANGE_ANSI, colored)
 
+    def test_setup_declutters_only_power_safe_tags_keeps_helpers_and_aligns_icons(self):
+        from rich.cells import cell_len
+        draft = ComposerDraft(mode=ScheduleMode.RELATIVE, time_text="15", unit="min", focus=ComposerFocus.TAB_BAR)
+        preview = composer.parse_composer_time(draft, self.now)
+        plain = render(views.setup_view(draft, preview, self.actions, now=self.now, console_size=(80, 24)), width=80)
+        # FR-012: remove ONLY [power]/[safe] tags while preserving helper labels.
+        self.assertNotIn("[power]", plain)
+        self.assertNotIn("[safe]", plain)
+        for helper in ("(M to switch)", "(min/hr)", "Power off this PC completely.", "Tab/Space Next"):
+            self.assertIn(helper, plain)
+        # All 4 upgraded Unicode action icons are present and action labels align on the exact same display column.
+        for icon in ("\u23fb", "\u21bb", "\u263e", "\U0001f512"):
+            self.assertIn(icon, plain)
+        label_cols = []
+        for label in ("Shutdown System", "Restart System", "Sleep", "Lock Session"):
+            line = next(l for l in plain.splitlines() if label in l)
+            prefix = line[:line.index(label)]
+            label_cols.append(cell_len(prefix))
+        self.assertEqual(len(set(label_cols)), 1, f"Misaligned action columns: {label_cols}")
+
+        # High-contrast active pill / focus styles are present on focused controls (FR-013).
+        colored = render(views.setup_view(draft, preview, self.actions, now=self.now, console_size=(80, 24)), color=True)
+        self.assertIn("48;2;56;189;248", colored)  # ACTIVE_PILL_BG on focused Relative tab
+        self.assertIn("38;2;0;0;0", colored)       # ACTIVE_PILL_FG black text on sky-blue pill
+
+    def test_quick_preset_shows_no_active_highlight_when_duration_cleared_or_custom(self):
+        active_pill_bg = "48;2;56;189;248"
+        for text in ("", "25"):
+            with self.subTest(time_text=text):
+                draft = ComposerDraft(
+                    mode=ScheduleMode.RELATIVE, time_text=text, unit="min",
+                    preset_index=0, focus=ComposerFocus.TIME_INPUT,
+                )
+                preview = composer.parse_composer_time(draft, self.now)
+                colored = render(views.setup_view(draft, preview, self.actions, now=self.now), color=True)
+                quick_line = next(line for line in colored.splitlines() if "Quick:" in line)
+                self.assertNotIn(active_pill_bg, quick_line)
+                self.assertNotIn("38;2;56;189;248", quick_line)
+
+        # Returning focus to Quick highlights the focused preset.
+        draft_back = ComposerDraft(
+            mode=ScheduleMode.RELATIVE, time_text="", unit="min",
+            preset_index=0, focus=ComposerFocus.QUICK_PRESETS,
+        )
+        preview_back = composer.parse_composer_time(draft_back, self.now)
+        colored_back = render(views.setup_view(draft_back, preview_back, self.actions, now=self.now), color=True)
+        quick_line_back = next(line for line in colored_back.splitlines() if "Quick:" in line)
+        self.assertIn(active_pill_bg, quick_line_back)
+
 
 class SecondaryViewsTests(unittest.TestCase):
     def setUp(self):
@@ -167,13 +223,14 @@ class SecondaryViewsTests(unittest.TestCase):
             self.assertIn(fragment, cancel_text)
 
         arm_text = render(views.arming_cue_view(registry.get("lock"), self.now + timedelta(minutes=5), now=self.now))
-        for fragment in ("SCHEDULE ARMED", "Lock Session"):
+        for fragment in ("SCHEDULE ARMED", "Lock Session", "Press any key"):
             self.assertIn(fragment, arm_text)
 
         log_path = r"C:\Users\tester\AppData\Local\SmartPower\smart_power.log"
         status_text = render(views.status_view("SCHEDULE FINISHED", ["Shutdown failed."], log_path=log_path, now=self.now))
         self.assertIn("Log file:", status_text)
         self.assertIn("smart_power.log", status_text)
+        self.assertIn("Press any key to continue.", status_text)
 
         err_text = render(views.error_view("Something failed", log_path=log_path, now=self.now))
         self.assertIn("ERROR", err_text)

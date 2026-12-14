@@ -85,11 +85,18 @@ def is_selector_active(draft: ComposerDraft) -> bool:
         return ":" not in raw
     if not raw:
         return True
-    hour_part = raw.split(":", 1)[0]
-    if not hour_part.isdigit():
+    if ":" in raw:
+        hour_part = raw.split(":", 1)[0]
+        if not hour_part.isdigit():
+            return True
+        return 1 <= int(hour_part) <= 12
+    if not raw.isdigit():
         return True
-    hour = int(hour_part)
-    return 1 <= hour <= 12
+    if len(raw) in (1, 2):
+        return 1 <= int(raw) <= 12
+    if len(raw) == 4:
+        return 1 <= int(raw[:2]) <= 12
+    return False
 
 
 def _compact_duration(total_seconds: int) -> str:
@@ -175,7 +182,7 @@ def parse_composer_time(draft: ComposerDraft, now: Optional[datetime] = None) ->
 
     # EXACT mode
     if not raw:
-        return _invalid(selector_active, "Enter a valid time (e.g. 4 or 16:30).", draft.period)
+        return _invalid(selector_active, "Enter a valid time (e.g. 4, 1630, or 16:30).", draft.period)
     if ":" in raw:
         h_str, m_str = raw.split(":", 1)
         if not h_str.isdigit() or len(m_str) != 2 or not m_str.isdigit():
@@ -183,8 +190,15 @@ def parse_composer_time(draft: ComposerDraft, now: Optional[datetime] = None) ->
         hour, minute = int(h_str), int(m_str)
     else:
         if not raw.isdigit():
-            return _invalid(selector_active, "Enter a valid time (e.g. 4 or 16:30).")
-        hour, minute = int(raw), 0
+            return _invalid(selector_active, "Enter a valid time (e.g. 4, 1630, or 16:30).")
+        if len(raw) in (1, 2):
+            hour, minute = int(raw), 0
+        elif len(raw) == 3:
+            return _invalid(False, "Use 4 digits (e.g. 0143 or 1430) or ':' (e.g. 1:43).")
+        elif len(raw) == 4:
+            hour, minute = int(raw[:2]), int(raw[2:])
+        else:
+            return _invalid(False, "Enter a valid time (e.g. 4, 1630, or 16:30).")
 
     if hour > 23:
         return _invalid(False, "Hour must be between 0 and 23.")
@@ -291,8 +305,6 @@ def _focus_cycle(draft: ComposerDraft) -> List[ComposerFocus]:
     if draft.mode == ScheduleMode.RELATIVE:
         cycle.append(ComposerFocus.QUICK_PRESETS)
     cycle.append(ComposerFocus.TIME_INPUT)
-    if is_selector_active(draft):
-        cycle.append(ComposerFocus.SELECTOR)
     cycle.append(ComposerFocus.ACTION_LIST)
     return cycle
 
@@ -351,10 +363,13 @@ def _step_time_value(draft: ComposerDraft, delta: int, now: datetime) -> None:
         return
 
     # EXACT stepping
-    if ":" in raw:
-        h_str, m_str = raw.split(":", 1)
-        h = int(h_str) if h_str.isdigit() else 0
-        m = int(m_str) if m_str.isdigit() else 0
+    if ":" in raw or (len(raw) == 4 and raw.isdigit()):
+        if ":" in raw:
+            h_str, m_str = raw.split(":", 1)
+            h = int(h_str) if h_str.isdigit() else 0
+            m = int(m_str) if m_str.isdigit() else 0
+        else:
+            h, m = int(raw[:2]), int(raw[2:])
         if 1 <= h <= 12:
             prev_period = parse_composer_time(draft, now).effective_period or draft.period
             prev_h = h
@@ -395,6 +410,16 @@ def handle_composer_key(
         return "CANCEL"
 
     if key == "ENTER":
+        if (
+            draft.focus == ComposerFocus.QUICK_PRESETS
+            and draft.mode == ScheduleMode.RELATIVE
+            and not draft.time_text.strip()
+        ):
+            preset = QUICK_PRESETS[draft.preset_index]
+            draft.time_text = preset.text
+            draft.unit = preset.unit
+            draft.time_modified = True
+            draft.error = ""
         preview = parse_composer_time(draft, now)
         if not preview.valid:
             draft.error = preview.error_text
@@ -409,8 +434,9 @@ def handle_composer_key(
     if key in ("TAB", "SPACE", "SHIFT_TAB"):
         cycle = _focus_cycle(draft)
         step = -1 if key == "SHIFT_TAB" else 1
-        if draft.focus in cycle:
-            draft.focus = cycle[(cycle.index(draft.focus) + step) % len(cycle)]
+        logical_focus = ComposerFocus.TIME_INPUT if draft.focus == ComposerFocus.SELECTOR else draft.focus
+        if logical_focus in cycle:
+            draft.focus = cycle[(cycle.index(logical_focus) + step) % len(cycle)]
         else:
             draft.focus = ComposerFocus.TIME_INPUT
         return None
@@ -418,12 +444,6 @@ def handle_composer_key(
     if draft.focus == ComposerFocus.TAB_BAR:
         if key in ("LEFT", "RIGHT"):
             _switch_tab(draft, keep_focus=True)
-        elif key == "DOWN":
-            draft.focus = (
-                ComposerFocus.QUICK_PRESETS
-                if draft.mode == ScheduleMode.RELATIVE
-                else ComposerFocus.TIME_INPUT
-            )
         return None
 
     if draft.focus == ComposerFocus.QUICK_PRESETS:
@@ -440,15 +460,12 @@ def handle_composer_key(
             draft.time_text = key
             draft.time_modified = True
             draft.error = ""
-        elif key == "DOWN":
-            draft.focus = ComposerFocus.TIME_INPUT
-        elif key == "UP":
-            draft.focus = ComposerFocus.TAB_BAR
         return None
 
     if draft.focus == ComposerFocus.TIME_INPUT:
         if len(key) == 1 and key.isdigit():
-            if len(draft.time_text) < 5:
+            max_len = 5 if ":" in draft.time_text else 4
+            if len(draft.time_text) < max_len:
                 draft.time_text += key
                 draft.time_modified = True
                 draft.error = ""

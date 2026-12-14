@@ -18,7 +18,9 @@ COUNTDOWN_BIG = "bold #ffffff on #000000"
 # Derived tints based on the core black/blue palette.
 SURFACE_BG = "#0a1020"
 BORDER_DIM = "#1e3a8a"
-FOCUS_BG = "#172554"
+FOCUS_BG = "#1d4ed8"
+ACTIVE_PILL_BG = "#38bdf8"
+ACTIVE_PILL_FG = "#000000"
 MUTED_TEXT = "#64748b"
 
 UNICODE_GLYPHS: Dict[str, str] = {
@@ -35,10 +37,10 @@ UNICODE_GLYPHS: Dict[str, str] = {
     "bar_head": "\u2593",
     "bar_soft": "\u2592",
     "bar_empty": "\u2591",
-    "action_shutdown": "\u25a0",
+    "action_shutdown": "\u23fb",
     "action_restart": "\u21bb",
-    "action_sleep": "\u25c7",
-    "action_lock": "\u25c6",
+    "action_sleep": "\u263e",
+    "action_lock": "\U0001f512",
 }
 
 ASCII_GLYPHS: Dict[str, str] = {

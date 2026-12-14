@@ -26,8 +26,8 @@
 
 **Purpose**: Confirm the existing 220-test `0.2.0` baseline is green and bump the package version to `0.2.1` before making behavioral changes.
 
-- [ ] T001 Run baseline suite `SMART_POWER_DRY_RUN=1 python -m unittest discover tests -v` and confirm `src/smart_power/core/`, `src/smart_power/actions/`, `src/smart_power/worker.py`, and `src/smart_power/main.py` are clean and unmodified (`FR-015`)
-- [ ] T002 Bump `__version__ = "0.2.1"` in `src/smart_power/__init__.py` and update the version assertion in `tests/test_entrypoints.py` (`FR-015`)
+- [x] T001 Run baseline suite `SMART_POWER_DRY_RUN=1 python -m unittest discover tests -v` and confirm `src/smart_power/core/`, `src/smart_power/actions/`, `src/smart_power/worker.py`, and `src/smart_power/main.py` are clean and unmodified (`FR-015`)
+- [x] T002 Bump `__version__ = "0.2.1"` in `src/smart_power/__init__.py` and update the version assertion in `tests/test_entrypoints.py` (`FR-015`)
 
 ---
 
@@ -37,8 +37,8 @@
 
 **⚠️ CRITICAL**: Complete before User Story 4 UI rendering tasks; User Stories 1–3 have zero backend/schema blockers because `ActiveSchedule` and `state.json` remain unchanged (`FR-015`).
 
-- [ ] T003 [P] Add unit tests verifying high-contrast selection tokens (`FOCUS_BG`, `ACTIVE_PILL_BG`, `ACTIVE_PILL_FG`) and upgraded `UNICODE_GLYPHS` action icons (`\u23fb`, `\u21bb`, `\u263e`, `\U0001f512`) alongside unchanged `ASCII_GLYPHS` and existing 10 core palette constants in `tests/test_tui_components.py` (`FR-012`, `FR-013`)
-- [ ] T004 Update `src/smart_power/tui/theme.py` with `theme.FOCUS_BG`, `theme.ACTIVE_PILL_BG`, `theme.ACTIVE_PILL_FG`, `theme.UNICODE_GLYPHS["action_shutdown"]`, `theme.UNICODE_GLYPHS["action_restart"]`, `theme.UNICODE_GLYPHS["action_sleep"]`, and `theme.UNICODE_GLYPHS["action_lock"]` per `data-model.md` (`Theme Contrast & Icon Tokens`) using pure 7-bit ASCII `\uXXXX`/`\UXXXXXXXX` escapes (`FR-012`, `FR-013`)
+- [x] T003 [P] Add unit tests verifying high-contrast selection tokens (`FOCUS_BG`, `ACTIVE_PILL_BG`, `ACTIVE_PILL_FG`) and upgraded `UNICODE_GLYPHS` action icons (`\u23fb`, `\u21bb`, `\u263e`, `\U0001f512`) alongside unchanged `ASCII_GLYPHS` and existing 10 core palette constants in `tests/test_tui_components.py` (`FR-012`, `FR-013`)
+- [x] T004 Update `src/smart_power/tui/theme.py` with `theme.FOCUS_BG`, `theme.ACTIVE_PILL_BG`, `theme.ACTIVE_PILL_FG`, `theme.UNICODE_GLYPHS["action_shutdown"]`, `theme.UNICODE_GLYPHS["action_restart"]`, `theme.UNICODE_GLYPHS["action_sleep"]`, and `theme.UNICODE_GLYPHS["action_lock"]` per `data-model.md` (`Theme Contrast & Icon Tokens`) using pure 7-bit ASCII `\uXXXX`/`\UXXXXXXXX` escapes (`FR-012`, `FR-013`)
 
 **Checkpoint**: Baseline verified, version bumped to `0.2.1`, and shared `theme.py` tokens/icons ready.
 
@@ -52,13 +52,13 @@
 
 ### Tests for User Story 1 (TDD — Write FIRST, ensure they FAIL)
 
-- [ ] T005 [P] [US1] Update existing focus-cycle assertions and add strict navigation tests (`TAB`/`SPACE`/`SHIFT_TAB` skipping `SELECTOR`, `TAB`/`SPACE`/`SHIFT_TAB` leaving `SELECTOR` cleanly to `ACTION_LIST` or `QUICK_PRESETS`/`TAB_BAR`, `UP`/`DOWN` no-ops on `TAB_BAR` and `QUICK_PRESETS`, and `RIGHT`/`LEFT` exclusive entry/exit for active `SELECTOR`) in `tests/test_tui_composer.py` (`FR-001`, `FR-002`)
-- [ ] T006 [P] [US1] Add unit and integration tests for `normalize_key_char()` (ASCII passthrough, Persian/Arabic digits `۰`–`۹` -> `0`–`9`, Persian shortcuts `\u0636`->`Q`, `\u062b`->`E`, `\u0632`->`C`, `\u062f`->`N`, `\u0626`->`M`, `\u063a`->`Y`, `\u0631`->`V`, and Win32 `VkKeyScanExW` lookup) and update existing `0.2.0` single-`TAB` `TIME_INPUT` -> `ACTION_LIST` key sequences in `tests/test_tui_app.py` (`FR-002`, `FR-003`)
+- [x] T005 [P] [US1] Update existing focus-cycle assertions and add strict navigation tests (`TAB`/`SPACE`/`SHIFT_TAB` skipping `SELECTOR`, `TAB`/`SPACE`/`SHIFT_TAB` leaving `SELECTOR` cleanly to `ACTION_LIST` or `QUICK_PRESETS`/`TAB_BAR`, `UP`/`DOWN` no-ops on `TAB_BAR` and `QUICK_PRESETS`, and `RIGHT`/`LEFT` exclusive entry/exit for active `SELECTOR`) in `tests/test_tui_composer.py` (`FR-001`, `FR-002`)
+- [x] T006 [P] [US1] Add unit and integration tests for `normalize_key_char()` (ASCII passthrough, Persian/Arabic digits `۰`–`۹` -> `0`–`9`, Persian shortcuts `\u0636`->`Q`, `\u062b`->`E`, `\u0632`->`C`, `\u062f`->`N`, `\u0626`->`M`, `\u063a`->`Y`, `\u0631`->`V`, and Win32 `VkKeyScanExW` lookup) and update existing `0.2.0` single-`TAB` `TIME_INPUT` -> `ACTION_LIST` key sequences in `tests/test_tui_app.py` (`FR-002`, `FR-003`)
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] Update `_focus_cycle()` and `handle_composer_key()` in `src/smart_power/tui/composer.py` to exclude `ComposerFocus.SELECTOR` from `ComposerDraft.focus` main-section cycling per `data-model.md` (`Focus Cycle Model`) and `contracts/tui-v2-1-contracts.md`, handle `TAB`/`SPACE`/`SHIFT_TAB` from `ComposerFocus.SELECTOR`, and make `UP`/`DOWN` no-ops on `TAB_BAR` and `QUICK_PRESETS` (`FR-001`, `FR-002`)
-- [ ] T008 [US1] Implement pure `normalize_key_char()` (ASCII fast-path, `unicodedata.digit`, 64-bit Win32 `user32.VkKeyScanExW` across foreground + `GetKeyboardLayoutList()` HKLs with deterministic Persian fallback) and invoke it in `_read_key()` in `src/smart_power/tui/app.py` per `research.md` and `contracts/tui-v2-1-contracts.md` (`FR-003`)
+- [x] T007 [US1] Update `_focus_cycle()` and `handle_composer_key()` in `src/smart_power/tui/composer.py` to exclude `ComposerFocus.SELECTOR` from `ComposerDraft.focus` main-section cycling per `data-model.md` (`Focus Cycle Model`) and `contracts/tui-v2-1-contracts.md`, handle `TAB`/`SPACE`/`SHIFT_TAB` from `ComposerFocus.SELECTOR`, and make `UP`/`DOWN` no-ops on `TAB_BAR` and `QUICK_PRESETS` (`FR-001`, `FR-002`)
+- [x] T008 [US1] Implement pure `normalize_key_char()` (ASCII fast-path, `unicodedata.digit`, 64-bit Win32 `user32.VkKeyScanExW` across foreground + `GetKeyboardLayoutList()` HKLs with deterministic Persian fallback) and invoke it in `_read_key()` in `src/smart_power/tui/app.py` per `research.md` and `contracts/tui-v2-1-contracts.md` (`FR-003`)
 
 **Checkpoint**: User Story 1 (MVP) is complete and independently verifiable under both English and Persian keyboard layouts.
 
@@ -72,13 +72,13 @@
 
 ### Tests for User Story 2 (TDD — Write FIRST, ensure they FAIL)
 
-- [ ] T009 [P] [US2] Add unit tests for smart `Enter` on `QUICK_PRESETS` (empty `time_text` applies highlighted preset e.g. `15m` and returns `"SUBMIT"`; non-empty custom `"25"` is preserved on `Enter`), `Exact` 4-digit `HHMM` (`1234`, `0930`, `1630`, `0015`, `0000`), `Exact` 4-digit `UP`/`DOWN` stepping (`1234 + UP -> 12:35`, `1159 + UP -> 12:00` with `AM`/`PM` flip), 3-digit `Exact` rejection (`143`, `030`), invalid 4-digit bounds (`2500`, `1275`), and `Relative` 4-digit plain minutes (`1200` + `min` = `20h`) in `tests/test_tui_composer.py` (`FR-004`, `FR-006`, `FR-007`)
-- [ ] T010 [P] [US2] Add unit tests confirming `setup_view()` renders no active preset highlight on `Quick` when `Duration` is empty or manually set to a non-preset value while focus is away from `Quick`, and highlights the focused preset when focus returns to `Quick` in `tests/test_tui_views.py` (`FR-005`)
+- [x] T009 [P] [US2] Add unit tests for smart `Enter` on `QUICK_PRESETS` (empty `time_text` applies highlighted preset e.g. `15m` and returns `"SUBMIT"`; non-empty custom `"25"` is preserved on `Enter`), `Exact` 4-digit `HHMM` (`1234`, `0930`, `1630`, `0015`, `0000`), `Exact` 4-digit `UP`/`DOWN` stepping (`1234 + UP -> 12:35`, `1159 + UP -> 12:00` with `AM`/`PM` flip), 3-digit `Exact` rejection (`143`, `030`), invalid 4-digit bounds (`2500`, `1275`), and `Relative` 4-digit plain minutes (`1200` + `min` = `20h`) in `tests/test_tui_composer.py` (`FR-004`, `FR-006`, `FR-007`)
+- [x] T010 [P] [US2] Add unit tests confirming `setup_view()` renders no active preset highlight on `Quick` when `Duration` is empty or manually set to a non-preset value while focus is away from `Quick`, and highlights the focused preset when focus returns to `Quick` in `tests/test_tui_views.py` (`FR-005`)
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] Update `handle_composer_key()`, `is_selector_active()`, `parse_composer_time()`, and `_step_time_value()` in `src/smart_power/tui/composer.py` to implement smart `Enter` on `QUICK_PRESETS` (`FR-004`) and enforce `ComposerDraft.time_text` and `ComposerPreview.selector_active` rules per `data-model.md` (`Exact Four-Digit HHMM Validation Matrix`) including 4-digit `Exact` parsing/stepping, 3-digit `Exact` rejection hint, and max-4-digit colonless input (`FR-006`, `FR-007`)
-- [ ] T012 [US2] Refine `QUICK_PRESETS` highlight rendering in `setup_view()` in `src/smart_power/tui/views.py` so cleared or non-matching custom durations never display a stale active preset highlight while focus is elsewhere (`FR-005`)
+- [x] T011 [US2] Update `handle_composer_key()`, `is_selector_active()`, `parse_composer_time()`, and `_step_time_value()` in `src/smart_power/tui/composer.py` to implement smart `Enter` on `QUICK_PRESETS` (`FR-004`) and enforce `ComposerDraft.time_text` and `ComposerPreview.selector_active` rules per `data-model.md` (`Exact Four-Digit HHMM Validation Matrix`) including 4-digit `Exact` parsing/stepping, 3-digit `Exact` rejection hint, and max-4-digit colonless input (`FR-006`, `FR-007`)
+- [x] T012 [US2] Refine `QUICK_PRESETS` highlight rendering in `setup_view()` in `src/smart_power/tui/views.py` so cleared or non-matching custom durations never display a stale active preset highlight while focus is elsewhere (`FR-005`)
 
 **Checkpoint**: User Stories 1 and 2 both pass independently with full quick-preset recovery and 4-digit `Exact` shorthand.
 
@@ -92,13 +92,13 @@
 
 ### Tests for User Story 3 (TDD — Write FIRST, ensure they FAIL)
 
-- [ ] T013 [P] [US3] Add integration tests for default `arming_cue_seconds == 2.0`, `_read_key(timeout=2.0)` wait on `Armed` (both full-timeout auto-transition and early keypress skip), and indefinite `_wait_for_keypress()` loop (ignoring empty timeouts until a keypress, and returning `0` cleanly on `KeyboardInterrupt`) across `_show_finished_schedule()`, `SCHEDULE ENDED`, `CANCELLED`, `spawn_worker()` error, and `run()` error screens (updating any existing test stubs that hit status screens to supply a dismiss key) in `tests/test_tui_app.py` (`FR-008`, `FR-009`)
-- [ ] T014 [P] [US3] Add unit tests verifying `arming_cue_view()` displays a keypress-skip hint and `status_view()` displays `"Press any key to continue."` in `tests/test_tui_views.py` (`FR-008`, `FR-009`)
+- [x] T013 [P] [US3] Add integration tests for default `arming_cue_seconds == 2.0`, `_read_key(timeout=2.0)` wait on `Armed` (both full-timeout auto-transition and early keypress skip), and indefinite `_wait_for_keypress()` loop (ignoring empty timeouts until a keypress, and returning `0` cleanly on `KeyboardInterrupt`) across `_show_finished_schedule()`, `SCHEDULE ENDED`, `CANCELLED`, `spawn_worker()` error, and `run()` error screens (updating any existing test stubs that hit status screens to supply a dismiss key) in `tests/test_tui_app.py` (`FR-008`, `FR-009`)
+- [x] T014 [P] [US3] Add unit tests verifying `arming_cue_view()` displays a keypress-skip hint and `status_view()` displays `"Press any key to continue."` in `tests/test_tui_views.py` (`FR-008`, `FR-009`)
 
 ### Implementation for User Story 3
 
-- [ ] T015 [US3] Update `SmartPowerApp` in `src/smart_power/tui/app.py` to set default `arming_cue_seconds = 2.0`, replace `time.sleep(min(0.9, ...))` with `_read_key(timeout=self.arming_cue_seconds)` on `Armed`, add `_wait_for_keypress()` polling `_read_key(timeout=0.5)`, and use `_wait_for_keypress()` in `_show_finished_schedule()`, `SCHEDULE ENDED`, `_stop_schedule(show_panel=True)`, `spawn_worker()`, and `run()` per `contracts/tui-v2-1-contracts.md` (`FR-008`, `FR-009`)
-- [ ] T016 [US3] Update `arming_cue_view()` footer hint in `src/smart_power/tui/views.py` to indicate the countdown starts automatically or immediately on any keypress (`FR-008`)
+- [x] T015 [US3] Update `SmartPowerApp` in `src/smart_power/tui/app.py` to set default `arming_cue_seconds = 2.0`, replace `time.sleep(min(0.9, ...))` with `_read_key(timeout=self.arming_cue_seconds)` on `Armed`, add `_wait_for_keypress()` polling `_read_key(timeout=0.5)`, and use `_wait_for_keypress()` in `_show_finished_schedule()`, `SCHEDULE ENDED`, `_stop_schedule(show_panel=True)`, `spawn_worker()`, and `run()` per `contracts/tui-v2-1-contracts.md` (`FR-008`, `FR-009`)
+- [x] T016 [US3] Update `arming_cue_view()` footer hint in `src/smart_power/tui/views.py` to indicate the countdown starts automatically or immediately on any keypress (`FR-008`)
 
 **Checkpoint**: All P1 user stories (`US1`–`US3`) are complete and independently verified.
 
@@ -112,15 +112,15 @@
 
 ### Tests for User Story 4 (TDD — Write FIRST, ensure they FAIL)
 
-- [ ] T017 [P] [US4] Add unit tests verifying `screen_frame()` produces a vertically balanced height (`22` rows at `80x24`, up to `28` rows on taller terminals) with single-line non-wrapping horizontal dividers (`inner_width = card_width - 6` for `padding=(1, 2)`) while preserving compact `< 80x24` fallback without broken borders in `tests/test_tui_components.py` (`FR-010`)
-- [ ] T018 [P] [US4] Add unit tests verifying `home_active_view()` omits redundant `Remaining` text, `setup_view()` removes ONLY `[power]`/`[safe]` tags while keeping helpful guidance labels (`(M to switch)`, `(min/hr)`/`(H:MM)`/`(24h)`, input hints, action descriptions, footer hints), renders high-contrast padded selected tabs/presets/controls (`ACTIVE_PILL_BG`/`ACTIVE_PILL_FG`/`FOCUS_BG`), and aligns `⏻`/`↻`/`☾`/`🔒` icons in a fixed 2-cell column in `tests/test_tui_views.py` (`FR-011`, `FR-012`, `FR-013`)
-- [ ] T019 [P] [US4] Add integration tests verifying editing only the power action on a 40%-elapsed active schedule preserves `ActiveSchedule.created_at_iso` (keeping `~40%` progress continuity), whereas editing time resets `ActiveSchedule.created_at_iso` to `now` (`0%` progress) in `tests/test_tui_app.py` (`FR-014`)
+- [x] T017 [P] [US4] Add unit tests verifying `screen_frame()` produces a vertically balanced height (`22` rows at `80x24`, up to `28` rows on taller terminals) with single-line non-wrapping horizontal dividers (`inner_width = card_width - 6` for `padding=(1, 2)`) while preserving compact `< 80x24` fallback without broken borders in `tests/test_tui_components.py` (`FR-010`)
+- [x] T018 [P] [US4] Add unit tests verifying `home_active_view()` omits redundant `Remaining` text, `setup_view()` removes ONLY `[power]`/`[safe]` tags while keeping helpful guidance labels (`(M to switch)`, `(min/hr)`/`(H:MM)`/`(24h)`, input hints, action descriptions, footer hints), renders high-contrast padded selected tabs/presets/controls (`ACTIVE_PILL_BG`/`ACTIVE_PILL_FG`/`FOCUS_BG`), and aligns `⏻`/`↻`/`☾`/`🔒` icons in a fixed 2-cell column in `tests/test_tui_views.py` (`FR-011`, `FR-012`, `FR-013`)
+- [x] T019 [P] [US4] Add integration tests verifying editing only the power action on a 40%-elapsed active schedule preserves `ActiveSchedule.created_at_iso` (keeping `~40%` progress continuity), whereas editing time resets `ActiveSchedule.created_at_iso` to `now` (`0%` progress) in `tests/test_tui_app.py` (`FR-014`)
 
 ### Implementation for User Story 4
 
-- [ ] T020 [US4] Update `screen_frame()` in `src/smart_power/tui/components.py` to use balanced vertical frame sizing (`card_height = min(max(22, size.height - 2), 28)`, `padding=(1, 2)`, `inner_width = card_width - 6` for single-line dividers, and vertically centered body via `Align.center(..., vertical="middle")`) for `>= 80x24` terminals while preserving `< 80x24` compact fallback (`FR-010`)
-- [ ] T021 [US4] Update `home_active_view()`, `setup_view()`, `review_view()`, and action-icon rendering in `src/smart_power/tui/views.py`: drop redundant `Remaining` text (`FR-011`), remove ONLY `[power]`/`[safe]` tags while preserving helpful guidance labels (`(M to switch)`, `(min/hr)`/`(H:MM)`/`(24h)`, input hints, action descriptions, footer hints) (`FR-012`), add clean blank-line section separation and high-contrast padded selected pills/bars using `theme.FOCUS_BG`, `theme.ACTIVE_PILL_BG`, and `theme.ACTIVE_PILL_FG` (`FR-013`), and pad action icons into a fixed 2-cell slot via `rich.cells.cell_len` (`FR-012`)
-- [ ] T022 [US4] Update `SmartPowerApp._loop()` confirmation branch in `src/smart_power/tui/app.py` to preserve `ActiveSchedule.created_at_iso` alongside `ActiveSchedule.target_time_iso` on action-only edits (`draft.editing_schedule_id is not None and not draft.time_modified and live_existing is not None`) per `data-model.md` (`Continuous Progress Baseline`), resetting `ActiveSchedule.created_at_iso` to `now` on new schedules or time-modified edits (`FR-014`)
+- [x] T020 [US4] Update `screen_frame()` in `src/smart_power/tui/components.py` to use balanced vertical frame sizing (`card_height = min(max(22, size.height - 2), 28)`, `padding=(1, 2)`, `inner_width = card_width - 6` for single-line dividers, and vertically centered body via `Align.center(..., vertical="middle")`) for `>= 80x24` terminals while preserving `< 80x24` compact fallback (`FR-010`)
+- [x] T021 [US4] Update `home_active_view()`, `setup_view()`, `review_view()`, and action-icon rendering in `src/smart_power/tui/views.py`: drop redundant `Remaining` text (`FR-011`), remove ONLY `[power]`/`[safe]` tags while preserving helpful guidance labels (`(M to switch)`, `(min/hr)`/`(H:MM)`/`(24h)`, input hints, action descriptions, footer hints) (`FR-012`), add clean blank-line section separation and high-contrast padded selected pills/bars using `theme.FOCUS_BG`, `theme.ACTIVE_PILL_BG`, and `theme.ACTIVE_PILL_FG` (`FR-013`), and pad action icons into a fixed 2-cell slot via `rich.cells.cell_len` (`FR-012`)
+- [x] T022 [US4] Update `SmartPowerApp._loop()` confirmation branch in `src/smart_power/tui/app.py` to preserve `ActiveSchedule.created_at_iso` alongside `ActiveSchedule.target_time_iso` on action-only edits (`draft.editing_schedule_id is not None and not draft.time_modified and live_existing is not None`) per `data-model.md` (`Continuous Progress Baseline`), resetting `ActiveSchedule.created_at_iso` to `now` on new schedules or time-modified edits (`FR-014`)
 
 **Checkpoint**: All four user stories (`US1`–`US4`) are implemented and independently tested.
 
@@ -130,8 +130,8 @@
 
 **Purpose**: Sync user-facing documentation for `0.2.1` and run full regression, ASCII hygiene, scope-protection, and quickstart verification.
 
-- [ ] T023 [P] Update `README.md` and `CHANGELOG.md` for release `0.2.1` documenting strict `Tab`/`Space` + `Right`/`Left` selector navigation, Persian/non-English layout support, 4-digit `Exact` `HHMM` shorthand, 2-second skippable `Armed` screen, indefinite post-action status wait, upgraded icons, high-contrast selection, and continuous edit progress
-- [ ] T024 Run full verification suite (`SMART_POWER_DRY_RUN=1 python -m unittest discover tests -v`), verify 0 failures/errors/skips and 100% pure 7-bit ASCII `.py` files, confirm `git diff --name-only` leaves `src/smart_power/core/`, `src/smart_power/actions/`, `src/smart_power/worker.py`, and `src/smart_power/main.py` untouched (`FR-015`), and verify all checks in `specs/004-tui-polish-ux-fixes/quickstart.md`
+- [x] T023 [P] Update `README.md` and `CHANGELOG.md` for release `0.2.1` documenting strict `Tab`/`Space` + `Right`/`Left` selector navigation, Persian/non-English layout support, 4-digit `Exact` `HHMM` shorthand, 2-second skippable `Armed` screen, indefinite post-action status wait, upgraded icons, high-contrast selection, and continuous edit progress
+- [x] T024 Run full verification suite (`SMART_POWER_DRY_RUN=1 python -m unittest discover tests -v`), verify 0 failures/errors/skips and 100% pure 7-bit ASCII `.py` files, confirm `git diff --name-only` leaves `src/smart_power/core/`, `src/smart_power/actions/`, `src/smart_power/worker.py`, and `src/smart_power/main.py` untouched (`FR-015`), and verify all checks in `specs/004-tui-polish-ux-fixes/quickstart.md`
 
 ---
 

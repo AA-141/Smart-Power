@@ -176,7 +176,9 @@ def screen_frame(
         )
 
     card_width = min(size.width, MAX_CARD_WIDTH)
-    inner_width = card_width - 4
+    card_height = min(max(22, size.height - 2), 28)
+    inner_width = card_width - 6  # 2 border cols + 4 horizontal padding cols for padding=(1, 2)
+    body_height = max(8, card_height - 8)  # 2 borders + 2 vertical padding + header + 2 dividers + footer
 
     header = Table.grid(expand=True)
     header.add_column(justify="left", ratio=2)
@@ -192,15 +194,23 @@ def screen_frame(
     )
 
     divider = Text(g["rule"] * max(10, inner_width), style=f"{theme.BORDER_DIM} on {theme.BACKGROUND}", no_wrap=True)
-    footer = Text(hints, style=f"{theme.DIM_TEXT} on {theme.BACKGROUND}", justify="center", overflow="ellipsis")
+    footer = Text(
+        hints,
+        style=f"{theme.DIM_TEXT} on {theme.BACKGROUND}",
+        justify="center",
+        no_wrap=True,
+        overflow="ellipsis",
+    )
+    framed_body = Align(body, vertical="middle", height=body_height, style=base_style)
 
-    inner = Group(header, divider, body, divider, footer)
+    inner = Group(header, divider, framed_body, divider, footer)
     panel = Panel(
         inner,
         box=box.ROUNDED if unicode_ok else box.ASCII,
         border_style=border_style,
         style=base_style,
-        padding=(0, 1),
+        padding=(1, 2),
         width=card_width,
+        height=card_height,
     )
     return Align.center(panel, style=base_style)
