@@ -45,7 +45,7 @@
 ## 4. Layout, Declutter & Visual Contrast Contract (`tui/components.py`, `tui/views.py`, `tui/theme.py`)
 
 - **`components.screen_frame()` (`FR-010`)**:
-  - For `width >= 80` and `height >= 24`: renders a vertically balanced frame (`card_height = min(max(22, size.height - 2), 28)`, `padding=(1, 2)`) with vertically centered body content so screens feel mature and spacious.
+  - For `width >= 80` and `height >= 24`: renders a vertically balanced frame (`card_height = min(max(22, size.height - 2), 28)`, `padding=(1, 2)`, `inner_width = card_width - 6` so horizontal dividers never wrap or clip) with vertically centered body content so screens feel mature and spacious.
   - Below `80x24`: preserves compact fallback without broken borders.
 - **`views.home_active_view()` (`FR-011`)**:
   - MUST NOT include the redundant `Remaining HH:MM:SS` text; large `big_digits` countdown is the sole remaining-time display.

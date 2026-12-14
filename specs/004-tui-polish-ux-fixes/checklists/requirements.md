@@ -31,9 +31,5 @@
 
 ## Notes
 
-- All 16 checklist items pass on initial validation (no Python module names, UI library internals, or OS API details leaked into `spec.md`).
-- Candidate points to double-check in `/speckit-clarify` if desired:
-  1. Confirmation on `FR-008`: whether `Armed` should wait for any keypress (current spec default) or auto-advance after ~2.5s (dismissible early with any key).
-  2. Confirmation on `FR-013`: whether continuous progress (`40%`) on action-only edit matches user intent (vs. resetting to `0%`).
-  3. Whether `Mode Tabs` (`Relative | Exact`) should stay in the `Tab`/`Space` cycle or be switched solely via `M` (so `Tab`/`Space` cycles only `Quick -> Duration -> Action`).
-- Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
+- All 16 checklist items pass after final clarification and cross-artifact analysis (`FR-001`–`FR-015`, `SC-001`–`SC-007`, `Session 2026-12-14`), with no Python module names, UI library internals, or OS API details leaked into `spec.md`.
+- All initial clarification candidates (`Armed` 2s skippable vs. indefinite post-action wait, continuous progress on action-only edit in `FR-014`, `Mode Tabs` in `Tab`/`Space` cycle, 4-digit `HHMM` scoped to `Exact` only, upgraded icons, high-contrast selection, and `[power]`/`[safe]`-only tag removal) are finalized and encoded in `spec.md`.
