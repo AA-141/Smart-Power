@@ -201,7 +201,7 @@ def screen_frame(
         no_wrap=True,
         overflow="ellipsis",
     )
-    framed_body = Align(body, vertical="middle", height=body_height, style=base_style)
+    framed_body = Align.center(body, vertical="middle", height=body_height, style=base_style)
 
     inner = Group(header, divider, framed_body, divider, footer)
     panel = Panel(

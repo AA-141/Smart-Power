@@ -171,6 +171,8 @@ class SmartPowerApp:
         self.console = console or Console()
         self.actions: List[PowerActionHandler] = registry.all_actions()
         self.arming_cue_seconds = max(0.0, float(arming_cue_seconds))
+        self._live: Optional[Live] = None
+        self._last_size: Optional[Tuple[int, int]] = None
 
     def _size(self) -> Tuple[int, int]:
         return (self.console.width, self.console.height)
@@ -179,6 +181,17 @@ class SmartPowerApp:
         return theme.supports_unicode(self.console)
 
     def _render_once(self, renderable) -> None:
+        size = self._size()
+        if self._live is not None:
+            if self._last_size is not None and size != self._last_size:
+                self.console.clear()
+            self._last_size = size
+            self._live.update(renderable, refresh=True)
+            # Rich Live(screen=True) skips writing to non-interactive streams; mirror for pipes/tests.
+            if not getattr(self.console, "is_interactive", True):
+                self.console.print(renderable)
+            return
+        self._last_size = size
         self.console.clear()
         self.console.print(renderable)
 
@@ -205,6 +218,16 @@ class SmartPowerApp:
             return 1
 
     def _loop(self) -> int:
+        # Single alternate-screen Live session avoids bottom-half ERASE_IN_LINE flicker and screen-switch flashes.
+        with Live(console=self.console, auto_refresh=False, screen=True) as live:
+            self._live = live
+            self._last_size = self._size()
+            try:
+                return self._loop_body()
+            finally:
+                self._live = None
+
+    def _loop_body(self) -> int:
         existing = storage.prune_stale_state()
         active: Optional[ActiveSchedule] = None
         conflict: Optional[ActiveSchedule] = None
@@ -377,28 +400,27 @@ class SmartPowerApp:
                 unicode_ok=unicode_ok,
             )
 
-        self.console.clear()
-        with Live(build(), console=self.console, auto_refresh=False, screen=False) as live:
-            while True:
-                key = _read_key(timeout=30)
-                if not key:
-                    live.update(build(), refresh=True)
-                    continue
-                key_up = key.upper() if len(key) == 1 else key
-                if key_up in ("Q", "ESC"):
+        self._render_once(build())
+        while True:
+            key = _read_key(timeout=30)
+            if not key:
+                self._render_once(build())
+                continue
+            key_up = key.upper() if len(key) == 1 else key
+            if key_up in ("Q", "ESC"):
+                return Screen.EXIT, selected, None
+            if key_up == "N":
+                return Screen.SETUP, selected, ComposerDraft()
+            if key == "UP":
+                selected = (selected - 1) % 2
+                self._render_once(build())
+            elif key == "DOWN":
+                selected = (selected + 1) % 2
+                self._render_once(build())
+            elif key == "ENTER":
+                if selected == 1:
                     return Screen.EXIT, selected, None
-                if key_up == "N":
-                    return Screen.SETUP, selected, ComposerDraft()
-                if key == "UP":
-                    selected = (selected - 1) % 2
-                    live.update(build(), refresh=True)
-                elif key == "DOWN":
-                    selected = (selected + 1) % 2
-                    live.update(build(), refresh=True)
-                elif key == "ENTER":
-                    if selected == 1:
-                        return Screen.EXIT, selected, None
-                    return Screen.SETUP, selected, ComposerDraft()
+                return Screen.SETUP, selected, ComposerDraft()
 
     def _run_setup_screen(
         self, draft: ComposerDraft
@@ -414,28 +436,27 @@ class SmartPowerApp:
                 draft, preview, self.actions, now=now, console_size=self._size(), unicode_ok=unicode_ok
             )
 
-        self.console.clear()
-        with Live(build(), console=self.console, auto_refresh=False, screen=False) as live:
-            while True:
-                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 60)
-                if not self._edit_source_live(draft):
-                    return "STALE", None, None
-                if not key:
-                    live.update(build(), refresh=True)
-                    continue
-                result = composer.handle_composer_key(draft, key, len(self.actions), datetime.now())
-                if result == "CANCEL":
-                    return "CANCEL", None, None
-                if result == "SUBMIT":
-                    submit_now = datetime.now()
-                    submitted = composer.parse_composer_time(draft, submit_now)
-                    draft.rollover_notice = ""
-                    if draft.editing_schedule_id is not None and not draft.time_modified:
-                        return "SUBMIT", None, draft.original_target
-                    if draft.mode == ScheduleMode.RELATIVE:
-                        return "SUBMIT", submitted.duration_seconds, None
-                    return "SUBMIT", None, submitted.exact_target
-                live.update(build(), refresh=True)
+        self._render_once(build())
+        while True:
+            key = _read_key(timeout=1.0 if draft.editing_schedule_id else 60)
+            if not self._edit_source_live(draft):
+                return "STALE", None, None
+            if not key:
+                self._render_once(build())
+                continue
+            result = composer.handle_composer_key(draft, key, len(self.actions), datetime.now())
+            if result == "CANCEL":
+                return "CANCEL", None, None
+            if result == "SUBMIT":
+                submit_now = datetime.now()
+                submitted = composer.parse_composer_time(draft, submit_now)
+                draft.rollover_notice = ""
+                if draft.editing_schedule_id is not None and not draft.time_modified:
+                    return "SUBMIT", None, draft.original_target
+                if draft.mode == ScheduleMode.RELATIVE:
+                    return "SUBMIT", submitted.duration_seconds, None
+                return "SUBMIT", None, submitted.exact_target
+            self._render_once(build())
 
     def _run_review_screen(
         self,
@@ -467,56 +488,55 @@ class SmartPowerApp:
                 unicode_ok=unicode_ok,
             )
 
-        self.console.clear()
-        with Live(build(), console=self.console, auto_refresh=False, screen=False) as live:
-            while True:
-                key = _read_key(timeout=1.0 if draft.editing_schedule_id else 120)
-                if not key:
-                    if not self._edit_source_live(draft):
-                        return "STALE", None, None
-                    live.update(build(), refresh=True)
-                    continue
-                if key in ("n", "N", "ESC"):
-                    draft.rollover_notice = ""
-                    return "BACK", None, None
-                if key in ("ENTER", "y", "Y"):
-                    live_existing: Optional[ActiveSchedule] = None
-                    if draft.editing_schedule_id is not None:
-                        live_existing = storage.prune_stale_state()
+        self._render_once(build())
+        while True:
+            key = _read_key(timeout=1.0 if draft.editing_schedule_id else 120)
+            if not key:
+                if not self._edit_source_live(draft):
+                    return "STALE", None, None
+                self._render_once(build())
+                continue
+            if key in ("n", "N", "ESC"):
+                draft.rollover_notice = ""
+                return "BACK", None, None
+            if key in ("ENTER", "y", "Y"):
+                live_existing: Optional[ActiveSchedule] = None
+                if draft.editing_schedule_id is not None:
+                    live_existing = storage.prune_stale_state()
+                    if (
+                        live_existing is None
+                        or live_existing.schedule_id != draft.editing_schedule_id
+                        or not live_existing.is_live
+                    ):
                         if (
-                            live_existing is None
-                            or live_existing.schedule_id != draft.editing_schedule_id
-                            or not live_existing.is_live
+                            live_existing is not None
+                            and live_existing.schedule_id == draft.editing_schedule_id
+                            and not live_existing.is_live
                         ):
-                            if (
-                                live_existing is not None
-                                and live_existing.schedule_id == draft.editing_schedule_id
-                                and not live_existing.is_live
-                            ):
-                                storage.clear_state()
-                            return "STALE", None, None
+                            storage.clear_state()
+                        return "STALE", None, None
 
-                    now = datetime.now()
-                    if draft.editing_schedule_id is not None and not draft.time_modified:
-                        final_target = draft.original_target or now
-                        if final_target <= now:
-                            return "KEEP_ACTIVE", None, live_existing
-                        return "CONFIRM", final_target, live_existing
-                    if draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
-                        return "CONFIRM", timing.target_from_duration(review_duration, now), live_existing
-
-                    final_target = review_target or now
+                now = datetime.now()
+                if draft.editing_schedule_id is not None and not draft.time_modified:
+                    final_target = draft.original_target or now
                     if final_target <= now:
-                        while final_target <= now:
-                            final_target += timedelta(days=1)
-                        review_target = final_target
-                        draft.rollover_notice = (
-                            f"Selected time passed. Updated to Tomorrow at "
-                            f"{timing.format_clock_time(final_target)}. Confirm again."
-                        )
-                        live.update(build(), refresh=True)
-                        continue
+                        return "KEEP_ACTIVE", None, live_existing
                     return "CONFIRM", final_target, live_existing
+                if draft.mode == ScheduleMode.RELATIVE and review_duration is not None:
+                    return "CONFIRM", timing.target_from_duration(review_duration, now), live_existing
+
+                final_target = review_target or now
+                if final_target <= now:
+                    while final_target <= now:
+                        final_target += timedelta(days=1)
+                    review_target = final_target
+                    draft.rollover_notice = (
+                        f"Selected time passed. Updated to Tomorrow at "
+                        f"{timing.format_clock_time(final_target)}. Confirm again."
+                    )
+                    self._render_once(build())
+                    continue
+                return "CONFIRM", final_target, live_existing
 
     def _edit_source_live(self, draft: Optional[ComposerDraft]) -> bool:
         if draft is None or draft.editing_schedule_id is None:
@@ -563,59 +583,56 @@ class SmartPowerApp:
             schedule.status,
             size,
         )
-        self.console.clear()
-        initial_view = views.home_active_view(
-            schedule, self.actions, now=now, frame=frame_idx, console_size=size, unicode_ok=unicode_ok
+        self._render_once(
+            views.home_active_view(
+                schedule, self.actions, now=now, frame=frame_idx, console_size=size, unicode_ok=unicode_ok
+            )
         )
-        with Live(initial_view, console=self.console, auto_refresh=False, screen=False) as live:
-            while True:
-                current = storage.load_state()
-                if current is None or current.schedule_id != schedule.schedule_id:
-                    live.stop()
-                    self._render_once(
-                        views.status_view(
-                            "SCHEDULE ENDED",
-                            ["No active schedule remains."],
-                            now=datetime.now(),
-                            console_size=self._size(),
-                            unicode_ok=unicode_ok,
-                        )
+        while True:
+            current = storage.load_state()
+            if current is None or current.schedule_id != schedule.schedule_id:
+                self._render_once(
+                    views.status_view(
+                        "SCHEDULE ENDED",
+                        ["No active schedule remains."],
+                        now=datetime.now(),
+                        console_size=self._size(),
+                        unicode_ok=unicode_ok,
                     )
-                    _wait_for_keypress()
-                    return Screen.HOME, None, None
-                if not current.is_live:
-                    live.stop()
-                    self._show_finished_schedule(current)
-                    return Screen.HOME, None, None
-                now = datetime.now()
-                size = self._size()
-                elapsed_s = max(0.0, (now - start_now).total_seconds())
-                frame_idx = int(elapsed_s * 4) % 4
-                render_key = (
-                    math.ceil(max(0.0, current.remaining_seconds(now))),
-                    frame_idx,
-                    current.status,
-                    size,
                 )
-                if render_key != last_key:
-                    live.update(
-                        views.home_active_view(
-                            current, self.actions, now=now, frame=frame_idx,
-                            console_size=size, unicode_ok=unicode_ok,
-                        ),
-                        refresh=True,
+                _wait_for_keypress()
+                return Screen.HOME, None, None
+            if not current.is_live:
+                self._show_finished_schedule(current)
+                return Screen.HOME, None, None
+            now = datetime.now()
+            size = self._size()
+            elapsed_s = max(0.0, (now - start_now).total_seconds())
+            frame_idx = int(elapsed_s * 4) % 4
+            render_key = (
+                math.ceil(max(0.0, current.remaining_seconds(now))),
+                frame_idx,
+                current.status,
+                size,
+            )
+            if render_key != last_key:
+                self._render_once(
+                    views.home_active_view(
+                        current, self.actions, now=now, frame=frame_idx,
+                        console_size=size, unicode_ok=unicode_ok,
                     )
-                    last_key = render_key
-                key = _read_key(timeout=0.05)
-                if not key:
-                    continue
-                key_up = key.upper() if len(key) == 1 else key
-                if key_up == "Q":
-                    return Screen.EXIT, current, None
-                if key_up == "E":
-                    return Screen.SETUP, current, composer.draft_from_schedule(current, self.actions, now)
-                if key_up in ("C", "ESC"):
-                    return Screen.CONFIRM_CANCEL, current, None
+                )
+                last_key = render_key
+            key = _read_key(timeout=0.05)
+            if not key:
+                continue
+            key_up = key.upper() if len(key) == 1 else key
+            if key_up == "Q":
+                return Screen.EXIT, current, None
+            if key_up == "E":
+                return Screen.SETUP, current, composer.draft_from_schedule(current, self.actions, now)
+            if key_up in ("C", "ESC"):
+                return Screen.CONFIRM_CANCEL, current, None
 
     def spawn_worker(self, schedule: ActiveSchedule) -> bool:
         cmd = [

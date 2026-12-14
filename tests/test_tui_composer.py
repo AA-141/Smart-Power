@@ -399,6 +399,15 @@ class HandleComposerKeyTests(unittest.TestCase):
         self.assertEqual(res_custom, "SUBMIT")
         self.assertEqual(draft_custom.time_text, "25")
 
+        # Editing an existing schedule without changing time preserves time_modified=False on Quick Enter.
+        sched = make_schedule(action=PowerActionType.LOCK, mode=ScheduleMode.RELATIVE, seconds_from_now=600)
+        draft_edit = composer.draft_from_schedule(sched, registry.all_actions(), self.now)
+        draft_edit.focus = ComposerFocus.QUICK_PRESETS
+        res_edit = composer.handle_composer_key(draft_edit, "ENTER", 4, self.now)
+        self.assertEqual(res_edit, "SUBMIT")
+        self.assertFalse(draft_edit.time_modified)
+        self.assertEqual(draft_edit.original_target, sched.target_datetime)
+
     def test_exact_four_digit_stepping_and_colonless_max_length(self):
         d1 = ComposerDraft(mode=ScheduleMode.EXACT, time_text="1234", focus=ComposerFocus.TIME_INPUT)
         composer.handle_composer_key(d1, "UP", 4, self.now)
@@ -411,10 +420,41 @@ class HandleComposerKeyTests(unittest.TestCase):
         composer.handle_composer_key(d2, "UP", 4, self.now)
         self.assertEqual((d2.time_text, d2.period, d2.period_touched), ("12:00", "PM", True))
 
+        d_noon = ComposerDraft(
+            mode=ScheduleMode.EXACT, time_text="1200", period="PM", period_touched=True,
+            focus=ComposerFocus.TIME_INPUT,
+        )
+        composer.handle_composer_key(d_noon, "DOWN", 4, self.now)
+        self.assertEqual((d_noon.time_text, d_noon.period, d_noon.period_touched), ("11:59", "AM", True))
+
+        d_mid = ComposerDraft(mode=ScheduleMode.EXACT, time_text="0000", focus=ComposerFocus.TIME_INPUT)
+        composer.handle_composer_key(d_mid, "DOWN", 4, self.now)
+        self.assertEqual(d_mid.time_text, "23:59")
+
+        d_24 = ComposerDraft(mode=ScheduleMode.EXACT, time_text="1630", focus=ComposerFocus.TIME_INPUT)
+        composer.handle_composer_key(d_24, "UP", 4, self.now)
+        self.assertEqual(d_24.time_text, "16:31")
+
         # Colonless input caps at 4 digits; with colon caps at 5 chars.
         d3 = ComposerDraft(mode=ScheduleMode.EXACT, time_text="1630", focus=ComposerFocus.TIME_INPUT)
         composer.handle_composer_key(d3, "9", 4, self.now)
         self.assertEqual(d3.time_text, "1630")
+
+    def test_composer_normalizes_localized_digits_and_ignores_non_decimal_superscripts(self):
+        # Direct Persian digit on QUICK_PRESETS jumps to TIME_INPUT and stores ASCII "2".
+        draft = ComposerDraft(mode=ScheduleMode.RELATIVE, focus=ComposerFocus.QUICK_PRESETS)
+        composer.handle_composer_key(draft, "\u06f2", 4, self.now)
+        self.assertEqual(draft.focus, ComposerFocus.TIME_INPUT)
+        self.assertEqual(draft.time_text, "2")
+
+        # Direct Persian digit on TIME_INPUT appends ASCII "5"; superscript \u00b2 is ignored safely.
+        composer.handle_composer_key(draft, "\u06f5", 4, self.now)
+        composer.handle_composer_key(draft, "\u00b2", 4, self.now)
+        self.assertEqual(draft.time_text, "25")
+        self.assertTrue(draft.time_text.isascii())
+        preview = composer.parse_composer_time(draft, self.now)
+        self.assertTrue(preview.valid)
+        self.assertEqual(preview.duration_seconds, 1500.0)
 
 
 if __name__ == "__main__":

@@ -196,6 +196,27 @@ class ScreenFrameTests(unittest.TestCase):
         colored = render(frame, width=80, height=24, color=True)
         self.assertIn(BLACK_BG_ANSI, colored)
 
+    def test_screen_frame_centers_body_horizontally_and_vertically_at_80x24(self):
+        frame = components.screen_frame(
+            Text("Centered text", style=theme.PRIMARY_TEXT),
+            title="HOME",
+            hints="N New  Q Exit",
+            now=self.now,
+            console_size=(80, 24),
+            unicode_ok=True,
+        )
+        lines = render(frame, width=80, height=24, color=False).splitlines()
+        body_idx, body_line = next((i, l) for i, l in enumerate(lines) if "Centered text" in l)
+        # Vertically near the middle of the 22-line frame (lines 8..13)
+        self.assertGreaterEqual(body_idx, 8)
+        self.assertLessEqual(body_idx, 13)
+        # Horizontally balanced inside card borders (not pinned flush-left)
+        inner = body_line[1:-1]
+        left_pad = len(inner) - len(inner.lstrip())
+        right_pad = len(inner) - len(inner.rstrip())
+        self.assertLessEqual(abs(left_pad - right_pad), 1, f"Not horizontally centered: {inner!r}")
+        self.assertGreater(left_pad, 15)
+
     def test_large_terminal_160x45_scales_and_centers_without_stretching(self):
         frame = components.screen_frame(
             Text("Centered body", style=theme.PRIMARY_TEXT),

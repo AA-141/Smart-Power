@@ -452,8 +452,8 @@ def confirm_cancel_view(
     bg = f"on {theme.BACKGROUND}"
     action_id, label, _ = _action_info(schedule, actions)
     body = Group(
-        Text(f"Cancel the scheduled {action_id} ({label})?", style=f"bold {theme.PRIMARY_TEXT} {bg}"),
-        Text(f"Currently set for {timing.format_target(schedule.target_datetime)}", style=f"{theme.DIM_TEXT} {bg}"),
+        Text(f"Cancel the scheduled {action_id} ({label})?", style=f"bold {theme.PRIMARY_TEXT} {bg}", justify="center"),
+        Text(f"Currently set for {timing.format_target(schedule.target_datetime)}", style=f"{theme.DIM_TEXT} {bg}", justify="center"),
     )
     return components.screen_frame(
         body,
@@ -502,9 +502,9 @@ def status_view(
 ) -> RenderableType:
     bg = f"on {theme.BACKGROUND}"
     line_style = f"{style} {bg}".strip() if style else f"{theme.PRIMARY_TEXT} {bg}"
-    body_rows: List[RenderableType] = [Text(line, style=line_style) for line in lines]
+    body_rows: List[RenderableType] = [Text(line, style=line_style, justify="center") for line in lines]
     if log_path is not None:
-        body_rows.append(Text(f"Log file: {log_path}", style=f"{theme.DIM_TEXT} {bg}", overflow="fold"))
+        body_rows.append(Text(f"Log file: {log_path}", style=f"{theme.DIM_TEXT} {bg}", justify="center", overflow="fold"))
     return components.screen_frame(
         Group(*body_rows),
         title=title,

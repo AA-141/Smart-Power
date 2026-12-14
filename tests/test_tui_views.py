@@ -306,6 +306,35 @@ class LayoutBackdropAndFallbackTests(unittest.TestCase):
                 plain = render(panel, width=80, height=24)
                 self.assertTrue(plain.isascii(), f"{name} emitted non-ASCII in ASCII mode")
 
+    def test_interior_content_is_horizontally_centered_at_80x24(self):
+        # Verify key screens center their interior block/lines instead of pinning flush-left.
+        screens = self._all_screens(size=(80, 24), unicode_ok=True)
+        # Single-line / centered-message assertions (each line symmetrically centered within card borders)
+        centered_fragments = {
+            "home_idle": "IDLE",
+            "home_active": "Shutdown System",
+            "confirm_cancel": "Cancel the scheduled",
+            "status": "Schedule cancelled successfully.",
+        }
+        for name, fragment in centered_fragments.items():
+            with self.subTest(centered_line=name):
+                lines = render(screens[name], width=80, height=24).splitlines()
+                line = next(l for l in lines if fragment in l)
+                inner = line[1:-1]
+                left_pad = len(inner) - len(inner.lstrip())
+                right_pad = len(inner) - len(inner.rstrip())
+                self.assertLessEqual(abs(left_pad - right_pad), 2, f"{name}: {inner!r}")
+
+        # Multi-line block centering for Setup and Review (bounding box centered within card borders)
+        for name in ("setup_rel", "review"):
+            with self.subTest(centered_block=name):
+                lines = render(screens[name], width=80, height=24).splitlines()
+                rule_indices = [i for i, l in enumerate(lines[1:-1], 1) if theme.UNICODE_GLYPHS["rule"] * 10 in l]
+                body_lines = [l[1:-1] for l in lines[rule_indices[0] + 1:rule_indices[1]] if l[1:-1].strip()]
+                min_left = min(len(l) - len(l.lstrip()) for l in body_lines)
+                min_right = min(len(l) - len(l.rstrip()) for l in body_lines)
+                self.assertLessEqual(abs(min_left - min_right), 2, f"{name}: left={min_left}, right={min_right}")
+
 
 if __name__ == "__main__":
     unittest.main()

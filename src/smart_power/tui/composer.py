@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -396,6 +397,13 @@ def _step_time_value(draft: ComposerDraft, delta: int, now: datetime) -> None:
         draft.time_text = str((h + delta) % 24)
 
 
+def _ascii_digit(key: str) -> Optional[str]:
+    if len(key) != 1:
+        return None
+    dec = unicodedata.decimal(key, None)
+    return str(dec) if dec is not None else None
+
+
 def handle_composer_key(
     draft: ComposerDraft,
     key: str,
@@ -455,18 +463,19 @@ def handle_composer_key(
             draft.unit = preset.unit
             draft.time_modified = True
             draft.error = ""
-        elif len(key) == 1 and key.isdigit():
+        elif _ascii_digit(key) is not None:
             draft.focus = ComposerFocus.TIME_INPUT
-            draft.time_text = key
+            draft.time_text = _ascii_digit(key) or ""
             draft.time_modified = True
             draft.error = ""
         return None
 
     if draft.focus == ComposerFocus.TIME_INPUT:
-        if len(key) == 1 and key.isdigit():
+        digit = _ascii_digit(key)
+        if digit is not None:
             max_len = 5 if ":" in draft.time_text else 4
             if len(draft.time_text) < max_len:
-                draft.time_text += key
+                draft.time_text += digit
                 draft.time_modified = True
                 draft.error = ""
         elif key == ":":

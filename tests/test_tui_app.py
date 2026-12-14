@@ -110,8 +110,9 @@ class HubNavigationTests(AppTestCase):
         real_live = app_module.Live
 
         class CapturingLive(real_live):
-            def __init__(self, renderable, **kwargs):
-                captured.append(renderable)
+            def __init__(self, renderable=None, **kwargs):
+                if renderable is not None:
+                    captured.append(renderable)
                 super().__init__(renderable, **kwargs)
 
             def update(self, renderable, *, refresh=False):
@@ -215,6 +216,16 @@ class DynamicTimeAndArmingTests(AppTestCase):
         self.script("n", ENTER, ENTER, "x", "q")
         self.assertEqual(self.app.run(), 0)
         self.assertEqual(self._keys, [])
+
+        # Ctrl+C during Armed exits cleanly with code 0 without disturbing the armed schedule.
+        storage.clear_state()
+        def ctrl_c():
+            raise KeyboardInterrupt
+        self.script("n", ENTER, ENTER, ctrl_c)
+        self.assertEqual(self.app.run(), 0)
+        armed = storage.load_state()
+        self.assertIsNotNone(armed)
+        self.assertEqual(armed.status, ScheduleStatus.ARMED)
 
     def test_post_action_status_screens_wait_indefinitely_until_keypress_and_exit_cleanly_on_ctrl_c(self):
         # Empty timeouts ("", "", "") must NOT dismiss finished status; only a real keypress ("x") dismisses it.
@@ -334,9 +345,10 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
         live_kwargs = {}
 
         class SpyLive:
-            def __init__(self, renderable, **kwargs):
+            def __init__(self, renderable=None, **kwargs):
                 live_kwargs.update(kwargs)
-                updates.append((renderable, True))
+                if renderable is not None:
+                    updates.append((renderable, True))
 
             def __enter__(self):
                 return self
@@ -355,6 +367,7 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
                 mock.patch.object(app_module, "datetime", StepDateTime):
             self.assertEqual(self.app.run(), 0)
         self.assertIs(live_kwargs.get("auto_refresh"), False)
+        self.assertIs(live_kwargs.get("screen"), True)
         # Initial (5s,f0) + 260ms (5s,f1) + 1.01s (4s,f0) + 2.01s (3s,f0) + 3.01s (2s,f0) = 5 renders.
         self.assertEqual(len(updates), 5)
         self.assertTrue(all(refresh for _, refresh in updates))
@@ -380,7 +393,7 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
         live_sessions = []
 
         class SpyLive:
-            def __init__(self, renderable, **kwargs):
+            def __init__(self, renderable=None, **kwargs):
                 self.kwargs = kwargs
                 self.updates = 0
                 live_sessions.append(self)
@@ -397,7 +410,7 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
             def stop(self):
                 pass
 
-        # Active Home (1 clear) -> E -> Setup (1 clear, 3 keypresses updated via Live) -> Review (1 clear, 2 ticks via Live) -> Esc -> Setup (1 clear) -> Esc -> Active Home (1 clear) -> Q
+        # Active Home -> E -> Setup (3 keypresses) -> Review (2 ticks) -> Esc -> Setup -> Esc -> Active Home -> Q
         self.script("e", TAB, DOWN, DOWN, ENTER, tick_1s, tick_1s, ESC, ESC, "q")
         with mock.patch.object(app_module, "Live", SpyLive), \
                 mock.patch.object(app_module, "datetime", FakeDateTime), \
@@ -405,19 +418,18 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
                 mock.patch.object(self.app.console, "clear") as clear_mock:
             self.assertEqual(self.app.run(), 0)
 
-        # At most 5 screen transitions (Active, Setup, Review, Setup, Active), never per keypress or tick.
-        self.assertLessEqual(clear_mock.call_count, 5)
-        self.assertGreaterEqual(len(live_sessions), 3)
-        self.assertTrue(all(s.kwargs.get("auto_refresh") is False for s in live_sessions))
-        # Setup session updated in place across the 3 keypresses and Review session across the 2 ticks.
-        self.assertGreaterEqual(live_sessions[1].updates, 3)
-        self.assertGreaterEqual(live_sessions[2].updates, 2)
+        # Single persistent session-level Live(screen=True) with zero console.clear() when size is unchanged.
+        self.assertEqual(clear_mock.call_count, 0)
+        self.assertEqual(len(live_sessions), 1)
+        self.assertIs(live_sessions[0].kwargs.get("auto_refresh"), False)
+        self.assertIs(live_sessions[0].kwargs.get("screen"), True)
+        self.assertGreaterEqual(live_sessions[0].updates, 10)
 
     def test_idle_home_uses_live_updates_without_repeated_console_clear(self):
         live_sessions = []
 
         class SpyLive:
-            def __init__(self, renderable, **kwargs):
+            def __init__(self, renderable=None, **kwargs):
                 self.kwargs = kwargs
                 self.updates = 0
                 live_sessions.append(self)
@@ -434,16 +446,79 @@ class TimingAccuracyAndAnimatedCountdownTests(AppTestCase):
             def stop(self):
                 pass
 
-        # Idle Home: 4 arrow moves + 1 timeout tick + Q -> only 1 console.clear() on entry.
+        # Idle Home: 4 arrow moves + 1 timeout tick + Q -> 1 persistent Live(screen=True), 0 console.clear().
         self.script(DOWN, UP, DOWN, UP, "", "q")
         with mock.patch.object(app_module, "Live", SpyLive), \
                 mock.patch.object(self.app.console, "clear") as clear_mock:
             self.assertEqual(self.app.run(), 0)
 
-        self.assertEqual(clear_mock.call_count, 1)
+        self.assertEqual(clear_mock.call_count, 0)
         self.assertEqual(len(live_sessions), 1)
         self.assertIs(live_sessions[0].kwargs.get("auto_refresh"), False)
-        self.assertGreaterEqual(live_sessions[0].updates, 4)
+        self.assertIs(live_sessions[0].kwargs.get("screen"), True)
+        self.assertGreaterEqual(live_sessions[0].updates, 5)
+
+    def test_single_persistent_live_screen_covers_all_screens_clears_only_on_resize_and_restores_on_exit(self):
+        live_sessions = []
+
+        class SpyLive:
+            def __init__(self, renderable=None, **kwargs):
+                self.kwargs = kwargs
+                self.updates = 0
+                self.exited = False
+                live_sessions.append(self)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                self.exited = True
+                return False
+
+            def update(self, renderable, *, refresh=False):
+                self.updates += 1
+
+            def stop(self):
+                pass
+
+        # Full journey: Idle Home -> Setup -> Review -> Armed -> Active Home -> Confirm Cancel -> Cancelled -> Idle -> Q
+        self.fake_worker()
+        self.app.arming_cue_seconds = 2.0
+        self.script("n", ENTER, ENTER, "x", "c", "y", "x", "q")
+        with mock.patch.object(app_module, "Live", SpyLive), \
+                mock.patch.object(app_module.subprocess, "run"), \
+                mock.patch.object(self.app.console, "clear") as clear_mock:
+            self.assertEqual(self.app.run(), 0)
+
+        self.assertEqual(len(live_sessions), 1)
+        self.assertIs(live_sessions[0].kwargs.get("auto_refresh"), False)
+        self.assertIs(live_sessions[0].kwargs.get("screen"), True)
+        self.assertTrue(live_sessions[0].exited)
+        self.assertEqual(clear_mock.call_count, 0)
+        self.assertGreaterEqual(live_sessions[0].updates, 8)
+
+        # Resize clears exactly once, then stays at 0 clears on subsequent renders at the new size.
+        live_sessions.clear()
+        def resize_console():
+            self.app.console.width = 120
+            self.app.console.height = 35
+
+        self.script(DOWN, resize_console, UP, DOWN, "q")
+        with mock.patch.object(app_module, "Live", SpyLive), \
+                mock.patch.object(self.app.console, "clear") as clear_mock:
+            self.assertEqual(self.app.run(), 0)
+        self.assertEqual(len(live_sessions), 1)
+        self.assertEqual(clear_mock.call_count, 1)
+
+        # Ctrl+C exits cleanly with code 0 and exits the persistent Live session (restoring terminal).
+        live_sessions.clear()
+        def ctrl_c():
+            raise KeyboardInterrupt
+        self.script(ctrl_c)
+        with mock.patch.object(app_module, "Live", SpyLive):
+            self.assertEqual(self.app.run(), 0)
+        self.assertEqual(len(live_sessions), 1)
+        self.assertTrue(live_sessions[0].exited)
 
 
 class ConflictAndCancelTests(AppTestCase):
@@ -901,6 +976,29 @@ class ReadKeyTests(unittest.TestCase):
         self.assertEqual(self.read("\u06f2"), "2")
         self.assertEqual(self.read("\u06f5"), "5")
         self.assertEqual(self.read("\u0636"), "Q")
+
+        # Full end-to-end SmartPowerApp.run() using Persian shortcuts & digits fed via msvcrt.
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            log_path = Path(tmp) / "smart_power.log"
+            # Persian N (\u062f) -> Persian '2' (\u06f2), '5' (\u06f5) -> Enter -> Persian Y (\u063a) -> Persian Q (\u0636)
+            fake_msvcrt = self.feed("\u062f", "\u06f2", "\u06f5", "\r", "\u063a", "\u0636")
+            app = app_module.SmartPowerApp(
+                Console(file=io.StringIO(), width=100, height=30, force_terminal=False, color_system=None),
+                arming_cue_seconds=0.0,
+            )
+            before = datetime.now()
+            with mock.patch.object(storage, "default_state_path", return_value=state_path), \
+                    mock.patch.object(app_module.logging_utils, "default_log_path", return_value=log_path), \
+                    mock.patch.object(app_module, "msvcrt", fake_msvcrt), \
+                    mock.patch.object(app_module.subprocess, "Popen", return_value=mock.Mock(pid=os.getpid())):
+                self.assertEqual(app.run(), 0)
+                state = storage.load_state()
+            self.assertIsNotNone(state)
+            self.assertEqual(state.status, ScheduleStatus.ARMED)
+            self.assertAlmostEqual((state.target_datetime - before).total_seconds(), 1500, delta=5)
 
 
 if __name__ == "__main__":
