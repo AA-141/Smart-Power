@@ -5,6 +5,26 @@ All notable changes to Smart Power are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-14
+
+### Added
+- **Non-English Keyboard Layout & Persian Input Support (`src/smart_power/tui/app.py`)**: Added `normalize_key_char()` using Unicode digit normalization (`unicodedata.digit`), 64-bit Win32 `VkKeyScanExW` physical-key lookup, and a Persian keyboard fallback map so localized digits (`0`-`9`) and single-letter shortcuts (`N`, `E`, `C`, `Q`, `M`, `Y`, `V`) work seamlessly without switching Windows keyboard language.
+- **Exact Mode 4-Digit `HHMM` Shorthand (`src/smart_power/tui/composer.py`)**: Added colonless 4-digit clock input on the `Exact` tab (`1234` -> `12:34`, `1630` -> `16:30`, `0030` -> `00:30`) with automatic 12h/24h detection, `Up`/`Down` minute stepping (`1234` -> `12:35`), colonless 4-digit length limit, and clear inline guidance for 3-digit inputs (`143`).
+- **Indefinite Status Wait (`src/smart_power/tui/app.py`)**: Added `_wait_for_keypress()` so post-action status screens (`CANCELLED`, `SCHEDULE FINISHED`, `SCHEDULE ENDED`, worker-start errors, and unexpected error panels) stay readable indefinitely until the user presses any key (with clean `Ctrl+C` exit).
+
+### Changed
+- **Strict Section Navigation (`src/smart_power/tui/composer.py`)**: Removed `SELECTOR` from the `Tab`/`Space`/`Shift+Tab` focus cycle (reserving `Right`/`Left` for the side `min`/`hr` and `AM`/`PM` selector) and kept `Up`/`Down` from jumping sections while on `TAB_BAR` or `QUICK_PRESETS`.
+- **Smart `Quick` Preset Highlight & `Enter` (`src/smart_power/tui/composer.py`, `src/smart_power/tui/views.py`)**: Cleared active `Quick` preset highlights whenever `Duration` is empty or custom; pressing `Enter` on `Quick` now applies the highlighted preset when `Duration` is empty and preserves a non-empty custom duration before proceeding to `Review`.
+- **Skippable 2-Second Arming Cue (`src/smart_power/tui/app.py`, `src/smart_power/tui/views.py`)**: Extended `arming_cue_seconds` from `0.6s` to `2.0s` and replaced blocking sleep with `_read_key(timeout=2.0)` so users can read `SCHEDULE ARMED` comfortably or press any key to jump immediately to the live countdown.
+- **Spacious Framed Card & High-Contrast Focus (`src/smart_power/tui/components.py`, `src/smart_power/tui/theme.py`, `src/smart_power/tui/views.py`)**: Upgraded `screen_frame()` to a balanced `22`–`28` row card (`padding=(1, 2)`, horizontal and vertical body centering, exact `card_width - 6` dividers), raised `FOCUS_BG` to `#1d4ed8`, introduced `ACTIVE_PILL_BG` (`#38bdf8`) / `ACTIVE_PILL_FG` (`#000000`), upgraded Unicode action icons (`\u23fb`, `\u21bb`, `\u263e`, `\U0001f512`) with aligned 2-cell columns, removed redundant `Remaining` text on active `Home`, and removed `[power]`/`[safe]` tags on `Setup / Edit` while keeping all helper labels intact.
+- **Core Engine Invariance & Version Bump**: Left `core/`, `actions/`, `worker.py`, and `main.py` 100% untouched (`FR-015`), added zero new third-party dependencies, and bumped `smart_power.__version__` to `"0.2.1"`.
+
+### Fixed
+- **Flicker-Free Session Alternate Screen (`src/smart_power/tui/app.py`)**: Replaced per-screen `Live(..., screen=False)` loops with a single persistent `Live(..., auto_refresh=False, screen=True)` session in `_loop()` so every screen overwrites in place via `Control.home()` without `ERASE_IN_LINE` lower-half flicker or screen-transition flashes, clearing only once on terminal resize and restoring the terminal cleanly on exit (`Q` / `Ctrl+C`).
+- **Interior Horizontal & Vertical Centering (`src/smart_power/tui/components.py`, `src/smart_power/tui/views.py`)**: Fixed flush-left interior alignment by using `Align.center(..., vertical="middle")` in `screen_frame()` and `justify="center"` for message rows in `confirm_cancel_view()` and `status_view()`.
+- **Direct Localized Digit Normalization (`src/smart_power/tui/composer.py`)**: Normalized localized decimal digits (`0`-`9`) via `unicodedata.decimal()` inside `handle_composer_key()` so direct callers store pure ASCII digits and non-decimal superscript characters are safely ignored.
+- **Continuous Progress Bar on Action-Only Edit (`src/smart_power/tui/app.py`)**: Preserved the existing schedule's `created_at_iso` when editing only the power action (`time_modified=False`) so the countdown progress bar continues smoothly from its current percentage instead of resetting to `0%`, while time edits still reset cleanly to `0%`.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
