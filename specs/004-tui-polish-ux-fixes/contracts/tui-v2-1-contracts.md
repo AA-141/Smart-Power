@@ -45,7 +45,8 @@
 ## 4. Layout, Declutter & Visual Contrast Contract (`tui/components.py`, `tui/views.py`, `tui/theme.py`)
 
 - **`components.screen_frame()` (`FR-010`)**:
-  - For `width >= 80` and `height >= 24`: renders a vertically balanced frame (`card_height = min(max(22, size.height - 2), 28)`, `padding=(1, 2)`, `inner_width = card_width - 6` so horizontal dividers never wrap or clip) with vertically centered body content so screens feel mature and spacious.
+  - For `width >= 80` and `height >= 24`: renders a vertically balanced frame (`card_height = min(max(22, size.height - 2), 28)`, `padding=(1, 2)`, `inner_width = card_width - 6` so horizontal dividers never wrap or clip) with body content centered **both horizontally and vertically** (`Align.center(body, vertical="middle", height=body_height, style=base_style)` — never `Align(body, ...)` which defaults to `align="left"`).
+  - **Session-level alternate screen (`app.py`)**: `_loop()` MUST maintain a single persistent `Live(..., auto_refresh=False, screen=True)` session across all screens (`Idle Home`, `Active Home`, `Setup`, `Review`, `Armed`, `Conflict`, `Confirm Cancel`, `Status / Error`) so Rich always overwrites in-place via `Control.home()` (eliminating `LiveRender.position_cursor()`'s destructive bottom-to-top `ERASE_IN_LINE` lower-half flicker AND avoiding alt-screen exit/re-enter blinks between screens). Repeated `console.clear()` calls on keypresses and screen transitions MUST be removed; clear ONLY once when terminal dimensions change (`resize`) so no stale frame artifacts remain, and restore the user's terminal cleanly on exit (`Q` or `Ctrl+C`).
   - Below `80x24`: preserves compact fallback without broken borders.
 - **`views.home_active_view()` (`FR-011`)**:
   - MUST NOT include the redundant `Remaining HH:MM:SS` text; large `big_digits` countdown is the sole remaining-time display.

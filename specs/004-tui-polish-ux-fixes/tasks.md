@@ -204,3 +204,21 @@ T022 [US4] Continuous created_at_iso preservation in src/smart_power/tui/app.py
 - Keep all `.py` source and test files 100% pure 7-bit ASCII (use `\uXXXX` / `\UXXXXXXXX` escapes for Unicode glyphs and Persian test characters).
 - Never modify `src/smart_power/core/*`, `src/smart_power/actions/*`, `src/smart_power/worker.py`, or `src/smart_power/main.py` (`FR-015`).
 - Do NOT remove helpful guidance labels (`(M to switch)`, `(min/hr)`/`(H:MM)`/`(24h)`, input hints, action descriptions, footer hints) — remove ONLY `[power]`/`[safe]` tags on `Setup / Edit` (`FR-012`) and redundant `Remaining` text on active `Home` (`FR-011`).
+
+---
+
+## Phase 8: Convergence
+
+- [x] T025 Normalize localized decimal digits (`۰`–`۹`, `٠`–`٩`) to ASCII `"0"`–`"9"` and reject non-decimal superscript characters (e.g. `\u00b2`) in `handle_composer_key()` in `src/smart_power/tui/composer.py` per `contracts/tui-v2-1-contracts.md` (`Sec. 1`) and `Constitution V/VIII` (`partial`)
+- [x] T026 Add edge-case convergence tests in `tests/test_tui_composer.py` and `tests/test_tui_app.py` covering `Exact` 4-digit stepping (`0000 + DOWN -> 23:59`, `1630 + UP -> 16:31`, `1200 + DOWN -> 11:59` with `PM -> AM` flip), direct localized digit normalization and superscript rejection in `handle_composer_key()`, `Quick` `Enter` preserving `time_modified=False` during schedule edit, end-to-end Persian `SmartPowerApp.run()` via `msvcrt`, and `Ctrl+C` clean exit during the 2-second `Armed` screen per `FR-003`, `FR-004`, `FR-006`, `FR-008`, and `spec.md` Edge Cases (`partial`)
+
+---
+
+## Phase 9: Live-Terminal Polish Fixes (Centering & Flicker-Free Redraw)
+
+**Purpose**: Resolve two visual issues observed during live Windows terminal testing without modifying any core/worker code (`FR-010`, `FR-015`). Pending user go-ahead before implementation.
+
+- [ ] T027 [P] [US4] Add unit tests verifying `screen_frame()` horizontally and vertically centers interior content across views (`home_idle_view`, `home_active_view`, `setup_view`, `review_view`, `confirm_cancel_view`, `status_view`) so content is balanced inside the `80x24` frame rather than pinned flush-left in `tests/test_tui_components.py` and `tests/test_tui_views.py` (`FR-010`)
+- [ ] T028 [US4] Fix horizontal body centering in `screen_frame()` in `src/smart_power/tui/components.py` by replacing `Align(body, vertical="middle", ...)` (which defaults to `align="left"`) with `Align.center(body, vertical="middle", height=body_height, style=base_style)`, and center message rows (`justify="center"`) in `confirm_cancel_view()` and `status_view()` in `src/smart_power/tui/views.py` so every screen renders cleanly centered (`FR-010`)
+- [ ] T029 [P] [US4] Add integration tests verifying `SmartPowerApp` runs a single persistent session-level `Live(..., auto_refresh=False, screen=True)` across `_loop()` (covering `Idle Home`, `Active Home`, `Setup`, `Review`, `Armed`, `Conflict`, `Confirm Cancel`, and `Status/Error` without exit/re-enter screen flashes), skips repeated `console.clear()` calls on keypresses and screen transitions while clearing once on terminal `resize`, and restores the terminal cleanly on exit (`Q` / `Ctrl+C`) in `tests/test_tui_app.py` (`FR-010`)
+- [ ] T030 [US4] Eliminate lower-half flicker and screen-transition flashes in `src/smart_power/tui/app.py` by hosting a single persistent session-level `Live(..., auto_refresh=False, screen=True)` in `_loop()` (routing all screen updates—including `Idle Home`, `Active Home`, `Setup`, `Review`, `Armed`, `Conflict`, `Confirm Cancel`, and `Status/Error`—through `live.update(..., refresh=True)` via `Control.home()` overwrite) and removing repeated `console.clear()` calls so clearing occurs ONLY once when terminal dimensions change (`resize`) (`FR-010`)

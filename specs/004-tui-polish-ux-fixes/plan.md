@@ -68,10 +68,10 @@ src/smart_power/
 └── tui/
     ├── __init__.py                    # UNTOUCHED
     ├── theme.py                       # UPDATE: high-contrast selection tokens (FOCUS_BG, ACTIVE_PILL_BG/FG) + recognizable action icons
-    ├── components.py                  # UPDATE: vertically balanced screen_frame height, padding=(1, 2) & inner_width = card_width - 6 for >= 80x24
+    ├── components.py                  # UPDATE: vertically balanced screen_frame height, padding=(1, 2), inner_width = card_width - 6, and horizontal+vertical Align.center(body, vertical="middle") for >= 80x24
     ├── composer.py                    # UPDATE: strict Tab/Space cycle (no SELECTOR, no Up/Down jumps), smart Quick Enter, Exact 4-digit HHMM + stepping
     ├── views.py                       # UPDATE: drop redundant Remaining and [power]/[safe] tags (keeping helper labels), high-contrast padded pills/bars, aligned 2-cell icons, Armed 2s hint
-    └── app.py                         # UPDATE: normalize_key_char() (Win32 VkKeyScanExW + Persian digits/fallback), 2s skippable Armed, _wait_for_keypress(), preserve created_at_iso on action-only edit
+    └── app.py                         # UPDATE: normalize_key_char() (Win32 VkKeyScanExW + Persian digits/fallback), 2s skippable Armed, _wait_for_keypress(), preserve created_at_iso on action-only edit, single persistent session-level Live(..., screen=True) across _loop() + clear only on terminal resize
 
 tests/
 ├── test_entrypoints.py                # UPDATE: assert __version__ == "0.2.1"
