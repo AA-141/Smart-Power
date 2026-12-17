@@ -24,7 +24,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install runtime dependency
-        run: python -m pip install --upgrade pip; pip install rich
+        run: python -m pip install --upgrade pip && python -m pip install rich
 
       - name: Run dry-run unit test suite
         env:
@@ -55,7 +55,7 @@ jobs:
           python -c "import os, sys; sys.path.insert(0, 'src'); import smart_power; expected = 'v' + smart_power.__version__; actual = os.environ['REF_NAME']; assert actual == expected, f'Tag {actual} != {expected}'"
 
       - name: Install build dependencies
-        run: python -m pip install --upgrade pip; pip install -r packaging/requirements-build.txt
+        run: python -m pip install --upgrade pip && python -m pip install -r packaging/requirements-build.txt
 
       - name: Build and smoke-test SmartPower.exe
         run: python packaging/build.py

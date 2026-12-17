@@ -59,17 +59,17 @@ def _run_smoke_checks(exe_path: Path, version: str) -> None:
         target = now + timedelta(seconds=1)
         target_iso = target.isoformat(timespec="seconds")
         state_payload = {
-            "schema_version": 1,
+            "version": 1,
             "schedule_id": "smoke-001",
             "action": "lock",
             "mode": "relative",
             "target_time_iso": target_iso,
             "created_at_iso": now.isoformat(timespec="seconds"),
             "status": "armed",
-            "worker_pid": None,
             "grace_period_granted": False,
+            "original_target_iso": None,
+            "worker_pid": None,
             "error_message": None,
-            "dry_run": True,
         }
         state_file.write_text(json.dumps(state_payload, indent=2), encoding="utf-8")
 

@@ -122,7 +122,7 @@ class ScreenViewsAndLayoutTests(unittest.TestCase):
                 abs(min(len(l) - len(l.lstrip()) for l in body) - min(len(l) - len(l.rstrip()) for l in body)), 2, name)
 
         # 160x45 scales & centers; 60x18 compact fallback fits; ASCII fallback emits pure ASCII.
-        large = render(screens_80["home_idle"], 160, 45)
+        large = render(views.home_idle_view(0, now=self.now, console_size=(160, 45)), 160, 45)
         self.assertTrue(all(len(l) <= 160 for l in large.splitlines()))
         for name, panel in self._all_screens(size=(60, 18)).items():
             compact = render(panel, 60, 18)

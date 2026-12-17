@@ -278,11 +278,26 @@ class TimingLiveAndConflictTests(AppTestCase):
         self.popen.assert_not_called()
         self.assertIn("ACTIVE SCHEDULE EXISTS", self.text)
 
-        # Cancel from conflict + reattach to grace period.
+        # Cancel from conflict + Edit from conflict + Confirm Cancel decline (N) + reattach to grace.
         self.script("n", ENTER, arm_other, ENTER, "c", "y", "x", "q")
         with mock.patch.object(app_module.subprocess, "run"):
             self.assertEqual(self.app.run(), 0)
         self.assertFalse(self.state_path.exists())
+
+        self.fake_worker(pid=os.getpid())
+        self.script("n", ENTER, arm_other, ENTER, "e", TAB, DOWN, ENTER, ENTER, "q")
+        with mock.patch.object(app_module.subprocess, "run"):
+            self.assertEqual(self.app.run(), 0)
+        edited = storage.load_state()
+        self.assertEqual(edited.action, PowerActionType.RESTART)
+        self.assertNotEqual(edited.schedule_id, "first")
+
+        storage.save_state(make_schedule(seconds_from_now=600, pid=self.live_pid(), schedule_id="keep-armed"))
+        self.script("c", "n", "c", "n", "q")
+        with mock.patch.object(app_module.subprocess, "run") as run_mock:
+            self.assertEqual(self.app.run(), 0)
+        self.assertEqual(storage.load_state().status, ScheduleStatus.ARMED)
+        run_mock.assert_not_called()
 
         storage.save_state(make_schedule(seconds_from_now=60, pid=self.live_pid(),
                                          status=ScheduleStatus.GRACE_PERIOD, grace_period_granted=True))
@@ -337,7 +352,8 @@ class EditFlowAndWorkerSpawnTests(AppTestCase):
         self.popen.assert_not_called()
 
     def test_stale_edit_aborts_and_zero_target_keeps_live_schedule(self):
-        orig = make_schedule(action=PowerActionType.LOCK, seconds_from_now=600, pid=self.live_pid(), schedule_id="s-exp")
+        live = self.live_pid()
+        orig = make_schedule(action=PowerActionType.LOCK, seconds_from_now=600, pid=live, schedule_id="s-exp")
         storage.save_state(orig)
         self.fake_worker()
         def finish():
@@ -348,6 +364,46 @@ class EditFlowAndWorkerSpawnTests(AppTestCase):
         self.assertEqual(self.app.run(), 0)
         self.popen.assert_not_called()
         self.assertFalse(self.state_path.exists())
+
+        # Schedule finishing right at Review confirmation blocks stale edit.
+        storage.save_state(make_schedule(action=PowerActionType.LOCK, seconds_from_now=600,
+                                         pid=live, schedule_id="s-cfm"))
+        keys = ["e", ENTER, "FINISH_AND_ENTER", "q"]
+
+        def confirm_after_finish(timeout=0.1):
+            if not keys:
+                raise ScriptEnded()
+            item = keys.pop(0)
+            if item == "FINISH_AND_ENTER":
+                finish()
+                return ENTER
+            return item
+
+        with mock.patch.object(app_module, "_read_key", side_effect=confirm_after_finish):
+            self.assertEqual(self.app.run(), 0)
+        self.popen.assert_not_called()
+        self.assertFalse(self.state_path.exists())
+
+        # Action-only edit reaching 0s while original is still live keeps active schedule.
+        clock = [datetime(2026, 12, 12, 16, 0, 50)]
+
+        class FakeDT(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        live_zero = make_schedule(action=PowerActionType.LOCK, mode=ScheduleMode.RELATIVE,
+                                  pid=live, schedule_id="s-zero")
+        live_zero.created_at_iso = datetime(2026, 12, 12, 15, 55, 0).isoformat(timespec="seconds")
+        live_zero.target_time_iso = datetime(2026, 12, 12, 16, 1, 0).isoformat(timespec="seconds")
+        storage.save_state(live_zero)
+        self.script("e", TAB, UP, ENTER, lambda: clock.__setitem__(0, datetime(2026, 12, 12, 16, 1, 5)), ENTER, "q")
+        with mock.patch.object(app_module, "datetime", FakeDT), \
+                mock.patch.object(app_module.composer, "datetime", FakeDT):
+            self.assertEqual(self.app.run(), 0)
+        self.popen.assert_not_called()
+        kept = storage.load_state()
+        self.assertEqual((kept.schedule_id, kept.action), ("s-zero", PowerActionType.LOCK))
 
     def test_worker_launch_spec_frozen_vs_source_spawn_flags_and_windows_tree_cancel(self):
         schedule = make_schedule(action=PowerActionType.RESTART, schedule_id="sp-frz", seconds_from_now=120)
@@ -367,13 +423,14 @@ class EditFlowAndWorkerSpawnTests(AppTestCase):
             self.assertFalse(kwargs["creationflags"] & subprocess.DETACHED_PROCESS)
 
         # Frozen mode uses [sys.executable, "--worker", ...], PYINSTALLER_RESET_ENVIRONMENT=1, exe parent cwd.
-        fake_exe = r"C:\Users\Test User \u0641\u0627\u0631\u0633\u06cc\SmartPower.exe"
+        fake_exe = "C:\\Users\\Test User \u0641\u0627\u0631\u0633\u06cc\\SmartPower.exe"
         with mock.patch.object(sys, "frozen", True, create=True), \
                 mock.patch.object(sys, "executable", fake_exe):
             cmd_f, env_f, cwd_f = app_module._worker_launch_spec(schedule)
         self.assertEqual(cmd_f[:2], [fake_exe, "--worker"])
         self.assertEqual(env_f.get("PYINSTALLER_RESET_ENVIRONMENT"), "1")
         self.assertEqual(cwd_f, str(Path(fake_exe).resolve().parent))
+        self.assertTrue(any(ord(ch) > 127 for ch in cwd_f))
 
         # Windows cancellation kills process tree (/T /F) for PyInstaller onefile bootloader + child.
         schedule.worker_pid = 98765

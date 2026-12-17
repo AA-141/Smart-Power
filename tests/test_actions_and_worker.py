@@ -208,6 +208,15 @@ class WorkerFlowTests(IsolatedStateTestCase):
             self.assertEqual(action.calls, [])
             self.assertEqual(storage.load_state().status, ScheduleStatus.EXPIRED_SLEEP)
 
+        # Overdue wake during grace period still aborts instead of running a forced retry.
+        storage.save_state(make_schedule(
+            status=ScheduleStatus.GRACE_PERIOD, grace_period_granted=True, seconds_from_now=-120,
+        ))
+        grace_overdue = FakeAction(OK)
+        self.assertEqual(self.run_worker(grace_overdue), 3)
+        self.assertEqual(grace_overdue.calls, [])
+        self.assertEqual(storage.load_state().status, ScheduleStatus.EXPIRED_SLEEP)
+
         storage.save_state(make_schedule(action=PowerActionType.LOCK, seconds_from_now=-10))
         self.assertEqual(self.run_worker(FakeAction(OK, destructive=False)), 0)
         self.assertEqual(storage.load_state().status, ScheduleStatus.COMPLETED)
