@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from rich.console import Console
 from rich.live import Live
@@ -60,6 +60,26 @@ def _worker_executable() -> str:
 
 def _project_root() -> Path:
     return Path(__file__).resolve().parents[3]
+
+
+def _worker_launch_spec(schedule: ActiveSchedule) -> Tuple[List[str], Dict[str, str], str]:
+    worker_args = [
+        "--schedule-id", schedule.schedule_id,
+        "--action", schedule.action.value,
+        "--target", schedule.target_time_iso,
+        "--mode", schedule.mode.value,
+    ]
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        exe_path = Path(sys.executable).resolve()
+        cmd = [sys.executable, "--worker", *worker_args]
+        # Reset PyInstaller env so the detached worker extracts to an independent _MEI directory.
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        return cmd, env, str(exe_path.parent)
+    cmd = [_worker_executable(), "-m", "smart_power.worker", *worker_args]
+    src_dir = str(_project_root() / "src")
+    env["PYTHONPATH"] = src_dir + os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else src_dir
+    return cmd, env, str(_project_root())
 
 
 def _is_shift_pressed() -> bool:
@@ -635,21 +655,9 @@ class SmartPowerApp:
                 return Screen.CONFIRM_CANCEL, current, None
 
     def spawn_worker(self, schedule: ActiveSchedule) -> bool:
-        cmd = [
-            _worker_executable(), "-m", "smart_power.worker",
-            "--schedule-id", schedule.schedule_id,
-            "--action", schedule.action.value,
-            "--target", schedule.target_time_iso,
-            "--mode", schedule.mode.value,
-        ]
-        env = dict(os.environ)
-        src_dir = str(_project_root() / "src")
-        if env.get("PYTHONPATH"):
-            env["PYTHONPATH"] = src_dir + os.pathsep + env["PYTHONPATH"]
-        else:
-            env["PYTHONPATH"] = src_dir
+        cmd, env, cwd = _worker_launch_spec(schedule)
         kwargs = {
-            "cwd": str(_project_root()),
+            "cwd": cwd,
             "env": env,
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
@@ -694,8 +702,9 @@ class SmartPowerApp:
         if pid and pid != os.getpid():
             try:
                 if os.name == "nt":
+                    # Terminate process tree (/T) so PyInstaller onefile bootloader + child worker both exit.
                     subprocess.run(
-                        ["taskkill", "/PID", str(pid), "/F"],
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
                         capture_output=True,
                         timeout=10,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
