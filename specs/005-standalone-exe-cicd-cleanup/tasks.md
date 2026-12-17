@@ -189,3 +189,18 @@ T021 [US4] Streamline tests/test_entrypoints.py and remove 10 superseded test fi
 - Do NOT modify `CHANGELOG.md`, `src/smart_power/core/*`, `src/smart_power/actions/*`, `src/smart_power/worker.py`, `src/smart_power/tui/{theme,components,composer,views}.py`, `.specify/memory/constitution.md`, or `.bak` files.
 - Do NOT commit `.venv-build/`, `build/`, or `dist/` (all ignored in `.gitignore`).
 - Do NOT run git commit, tag, branch, or push unless explicitly requested by the user.
+
+---
+
+## Phase 8: Convergence
+
+**Purpose**: Remediate all 7 report-only convergence findings (`C1`–`C7`) identified after `T022` without touching `src/smart_power/*`, `README.md`, `CHANGELOG.md`, `.specify/memory/constitution.md`, or `.bak` files.
+
+- [x] T023 [US1] (`C1`) Fix raw-string `fake_exe` path in `tests/test_app_flows.py` to decode real non-ASCII Persian Unicode characters at runtime while staying 100% 7-bit ASCII, and assert `any(ord(ch) > 127 for ch in cwd_f)` per `FR-004`, `FR-011`, `spec.md` Edge Case #1 (`partial`)
+- [x] T024 [US4] (`C2`) Restore zero-remaining live-schedule preservation (`KEEP_ACTIVE`) and Review-confirm stale-edit race assertions in `test_stale_edit_aborts_and_zero_target_keeps_live_schedule` in `tests/test_app_flows.py` per `FR-011`, `data-model.md` (`partial`)
+- [x] T025 [P] [US4] (`C3`) Restore overdue-wake abort coverage during `GRACE_PERIOD` (`status=ScheduleStatus.GRACE_PERIOD`, `grace_period_granted=True`, `seconds_from_now=-120` -> exit `3` and zero action calls) in `tests/test_actions_and_worker.py` per `FR-011`, `data-model.md` (`partial`)
+- [x] T026 [P] [US1] (`C4`) Align smoke-test `state_payload` keys in `packaging/build.py` with `ActiveSchedule.to_dict()` (`version`, `original_target_iso`; remove non-schema `schema_version` and `dry_run`) per `contracts/packaging-cicd-contracts.md` Sec. 3 (`partial`)
+- [x] T027 [P] [US2] (`C5`) Replace PowerShell `;` chaining with `&&` and `python -m pip` in `.github/workflows/ci.yml` and `.github/workflows/release.yml` so `pip --upgrade` failures are not masked per `FR-007`, `FR-008` (`partial`)
+- [x] T028 [P] [US4] (`C6`) Build the `160x45` large-terminal layout check using `views.home_idle_view(0, now=self.now, console_size=(160, 45))` in `tests/test_views.py` per `FR-011` (`partial`)
+- [x] T029 [US4] (`C7`) Restore `Conflict -> E` (edit active schedule) and `Confirm Cancel -> N` (decline cancel keeps schedule armed) assertions in `tests/test_app_flows.py` per `FR-011`, `data-model.md` (`partial`)
+- [x] T030 Re-run full verification (`SMART_POWER_DRY_RUN=1 python -m unittest discover tests -v`, `.\.venv-build\Scripts\python.exe packaging\build.py`, workflow YAML syntax check, 7-bit ASCII check, `SC-004` thresholds `<= 141` tests & `<= 1,973` lines, and `git status`/`git diff --name-only` untouched-files check) per `FR-003`, `FR-014`, `SC-001`–`SC-006`
