@@ -5,6 +5,20 @@ All notable changes to Smart Power are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-17
+
+### Added
+- **Standalone Windows Executable (`SmartPower.exe`)**: Single-file PyInstaller 6 build (`packaging/smart_power.spec`, `packaging/build.py`) with embedded multi-resolution icon (`assets/smart_power.ico`), PE version metadata (`0.3.0.0`), isolated dry-run smoke checks, and `SHA256SUMS.txt` generation—requiring zero pre-installed Python or packages.
+- **CLI Flags & Frozen Worker Dispatch (`src/smart_power/main.py`, `src/smart_power/tui/app.py`)**: Added `--dry-run`, `--version`/`-V`, internal `--worker` dispatch (loaded before `tui`/`rich`), interactive startup-error pause when frozen, and `PYINSTALLER_RESET_ENVIRONMENT=1` self-dispatch for invisible background execution.
+- **GitHub Actions CI/CD (`.github/workflows/`)**: Added Windows CI (`ci.yml`) for dry-run tests and 7-bit ASCII checks on `push`/`PR` to `main`, plus automated release builds (`release.yml`) on `v*` tags and `workflow_dispatch` with tag-version verification, `SHA256SUMS.txt`, and GitHub Build Provenance Attestation.
+- **Brand Assets (`assets/`)**: Relocated root `Image.png` to `assets/logo.png` and generated 6-size `assets/smart_power.ico` (`16`–`256` px).
+
+### Changed
+- **Product-Focused `README.md`**: Rewrote `README.md` into a concise, branded showcase (`66` lines) with a 3-step `SmartPower.exe` Quick Start, SmartScreen + `SHA256SUMS.txt` verification note, compact 12-row Quick Controls table, and a brief Developer section.
+- **Streamlined Test Suite (`tests/`)**: Consolidated 11 legacy test files (`236` tests / `3,289` lines) into 6 focused behavioral modules (`44` tests / `1,656` lines) preserving full safety, timing, worker, TUI, and frozen-dispatch coverage under `SMART_POWER_DRY_RUN=1`.
+- **Windows Worker Tree Cancellation (`src/smart_power/tui/app.py`)**: Upgraded Windows worker termination in `_stop_schedule()` to `taskkill /PID <pid> /T /F` so both the PyInstaller onefile bootloader and child worker exit cleanly on cancel.
+- **Core Invariance & Version Bump**: Preserved 100% of `0.2.1` runtime behavior and UI (`core/`, `actions/`, `worker.py`, and `tui/{theme,components,composer,views}.py` untouched) and bumped `smart_power.__version__` to `"0.3.0"`.
+
 ## [0.2.1] - 2026-12-14
 
 ### Added
