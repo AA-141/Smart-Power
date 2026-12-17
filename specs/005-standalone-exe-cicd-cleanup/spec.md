@@ -10,6 +10,16 @@
 
 **Input**: User description: "Version 0.3.0 focuses on effortless distribution, cleaner testing, a product-grade README, and GitHub CI/CD without changing existing application behavior or appearance: (1) Package the app into a single standalone Windows executable (.exe) requiring zero pre-installed runtime or packages on the user's computer, embedded with the custom logo (Image.png currently in the repo root, relocated into a proper assets folder and also used in README). (2) Preserve 100% of current 0.2.1 behavior and appearance—only how the app is packaged and launched changes. (3) Refactor and optimize the automated test suite to remove bloated, redundant, and brittle tests so it is leaner, more logical, and easier to evolve when adding future features. (4) Rewrite README.md from scratch into a concise, professional, user-friendly showcase focused on capabilities and identity rather than dense technical internals or oversized key tables. (5) Set up automated GitHub CI/CD for testing and building/releasing the standalone Windows executable."
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: When should GitHub CI/CD build and publish `SmartPower.exe`? → A: Option A — run automated tests and hygiene checks on every push/PR to `main`; build and publish `SmartPower.exe`, `SHA256SUMS.txt`, and GitHub Build Provenance Attestation automatically on version tags (`v*`, e.g., `v0.3.0`), plus support on-demand manual runs (`workflow_dispatch`) for downloadable pre-release test artifacts.
+- Q: Should `README.md` keep a brief developer section at the bottom alongside the primary `.exe` download guide? → A: Yes — keep a short, unobtrusive developer section (running/testing from source) at the bottom while focusing the main README on downloading and using `SmartPower.exe`.
+- Q: Should `CHANGELOG.md` be updated as part of `0.3.0`? → A: No — leave `CHANGELOG.md` untouched unless explicitly requested.
+- Q: How should background worker behavior change when packaged as `SmartPower.exe`? → A: Zero behavioral change — closing the interface must continue leaving the hidden background worker running invisibly with no extra window, and reopening `SmartPower.exe` must re-attach seamlessly.
+- Q: Should `SmartPower.exe` also be built and verified locally on this Windows machine during `0.3.0` implementation (in addition to GitHub Actions)? → A: Yes (Option A) — build and smoke-test `SmartPower.exe` locally using an isolated build environment (keeping build outputs and build environments out of Git) using the exact same build definition run in GitHub Actions.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Standalone Branded Windows Executable with Zero Prerequisites (Priority: P1)
@@ -84,6 +94,7 @@ A developer adds a new feature or tweaks copy/styling in a future release and on
 - What happens if a user double-clicks `SmartPower.exe` while a background schedule armed by an earlier `SmartPower.exe` launch is still running? It MUST detect the live worker cleanly and attach directly to the active countdown dashboard.
 - What happens if the background worker spawned by `SmartPower.exe` fails or finishes while the interface is hidden? Reopening `SmartPower.exe` MUST display the final status/error panel (with log path on error) and wait for a keypress, identical to `0.2.1`.
 - What happens if a developer runs tests or launches the app from source instead of the compiled `.exe`? Source execution MUST continue working identically with zero regressions.
+- What happens if a user double-clicks `SmartPower.exe` and a fatal startup error occurs before the interface renders? When running interactively on a terminal, the error message and diagnostic log path MUST remain readable before exit rather than flashing and closing immediately, while non-interactive automated runs MUST exit immediately with a non-zero exit code without hanging.
 - What happens in CI if the automated test suite or hygiene check fails during a tagged release? The release pipeline MUST stop immediately and MUST NOT build or publish a broken `SmartPower.exe` release.
 
 ## Requirements *(mandatory)*
@@ -93,16 +104,16 @@ A developer adds a new feature or tweaks copy/styling in a future release and on
 **Standalone Windows Executable & Brand Assets**
 
 - **FR-001**: The project MUST provide a reproducible build configuration that packages Smart Power into a single-file standalone Windows executable (`SmartPower.exe`) requiring zero pre-installed runtime or third-party packages on the target Windows 10/11 system.
-- **FR-002**: The standalone executable MUST embed the custom application icon generated from the supplied project logo (`Image.png`) so the icon displays clearly in Windows File Explorer, taskbar, and shortcuts.
+- **FR-002**: The standalone executable MUST embed both the custom application icon generated from the supplied project logo (`Image.png`) and clean Windows executable version metadata (product name, version `0.3.0`, description) so the icon and file details display clearly in Windows File Explorer, taskbar, and shortcuts.
 - **FR-003**: Running `SmartPower.exe` MUST preserve 100% of existing `0.2.1` user-facing features, visual layout, keyboard navigation, non-English keyboard layout support, 2-minute grace period, overdue wake protection, single-schedule conflict handling, diagnostic logging, and safe dry-run mode without altering application behavior or look-and-feel.
 - **FR-004**: When a schedule is armed from the standalone executable, the hidden background worker MUST be launched invisibly (zero secondary console window) via the standalone executable itself without requiring any external interpreter on the user's computer, continuing cleanly after the interface closes and re-attaching seamlessly on relaunch.
 - **FR-005**: The loose `Image.png` file at the repository root MUST be relocated into a dedicated `assets/` directory containing both the logo image (for documentation) and the multi-resolution Windows icon file (for the executable), removing the root `Image.png`.
-- **FR-006**: Running Smart Power directly from source MUST continue working identically to `0.2.1` alongside the standalone executable, and both local builds and automated CI/CD builds MUST share the same single build definition.
+- **FR-006**: Running Smart Power directly from source MUST continue working identically to `0.2.1` alongside the standalone executable; both local builds (using an isolated local build environment whose outputs stay untracked by version control) and automated CI/CD builds MUST share the same single build definition, and `SmartPower.exe` MUST support safe dry-run testing via both the existing `SMART_POWER_DRY_RUN=1` environment flag and a convenient `--dry-run` command-line flag (plus `--version` for automated post-build smoke verification) without altering normal double-click behavior.
 
 **Automated GitHub CI/CD**
 
 - **FR-007**: A GitHub CI workflow MUST run automatically on every push and pull request targeting the main branch on a Windows runner, executing the full automated test suite under safe dry-run mode and verifying repository code hygiene (pure ASCII source files and zero unexpected failures/skips).
-- **FR-008**: A GitHub CD / release workflow MUST trigger automatically on version tags (`v*`)—only after all CI verification checks pass—to build `SmartPower.exe` with its embedded icon, run an automated post-build smoke verification confirming the packaged executable executes cleanly, generate a SHA-256 checksum file, and publish both `SmartPower.exe` and the checksum to the GitHub Release page.
+- **FR-008**: A GitHub CD / release workflow MUST trigger automatically on version tags (`v*`)—only after all CI verification checks pass—to build `SmartPower.exe` with its embedded icon and version metadata, run an automated post-build smoke verification confirming the packaged executable executes cleanly, generate a SHA-256 checksum file (`SHA256SUMS.txt`) and a GitHub Build Provenance Attestation, and publish `SmartPower.exe` and its checksum to the GitHub Release page.
 - **FR-009**: The release/build workflow MUST also support manual on-demand execution (`workflow_dispatch`) that builds, smoke-tests, and uploads `SmartPower.exe` and its SHA-256 checksum as downloadable workflow artifacts without creating a public GitHub Release.
 
 **Streamlined, Behavior-Focused Test Suite**
