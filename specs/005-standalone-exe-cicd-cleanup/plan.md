@@ -86,7 +86,7 @@ src/smart_power/
     ├── components.py                  # UNTOUCHED
     ├── composer.py                    # UNTOUCHED
     ├── views.py                       # UNTOUCHED
-    └── app.py                         # UPDATE: _worker_launch_spec() frozen self-dispatch (PYINSTALLER_RESET_ENVIRONMENT=1, exe-dir cwd)
+    └── app.py                         # UPDATE: _worker_launch_spec() frozen self-dispatch (PYINSTALLER_RESET_ENVIRONMENT=1, exe-dir cwd) + _stop_schedule() Windows taskkill /T /F
 
 tests/
 ├── helpers.py                         # KEEP (shared test fixture helpers)

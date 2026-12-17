@@ -31,9 +31,9 @@
 
 ## Notes
 
-- All 16 checklist items pass on initial validation (`FR-001`–`FR-014`, `SC-001`–`SC-006`, 4 prioritized user stories, 6 edge cases).
-- Packaging tools, icon conversion tools, test framework details, and GitHub Actions YAML mechanics are intentionally deferred to `/speckit-plan`.
-- Candidate decisions highlighted for user confirmation / `/speckit-clarify`:
-  1. CI/CD `.exe` build trigger: tag-triggered GitHub Releases (`v*`) + manual `workflow_dispatch` test builds (default) vs. also building `.exe` artifacts on every push to `main`.
-  2. Standalone `.exe` naming & asset folder convention (`SmartPower.exe`, `assets/logo.png` + `assets/smart_power.ico`).
-  3. Whether `CHANGELOG.md` should also be updated for `0.3.0` or kept untouched until explicitly requested.
+- All 16 checklist items pass (`FR-001`–`FR-014`, `SC-001`–`SC-006`, 4 prioritized user stories, 6 edge cases).
+- Clarification finalized via `/speckit-clarify` and encoded into `spec.md` (`Clarifications -> Session 2026-12-17`):
+  1. CI/CD `.exe` build triggers on `v*` tags (GitHub Release) + manual `workflow_dispatch` (artifact only); `main` push/PR runs fast tests + ASCII hygiene only.
+  2. Standalone `.exe` is named `SmartPower.exe`; brand assets live at `assets/logo.png` and `assets/smart_power.ico` (root `Image.png` removed).
+  3. `CHANGELOG.md` remains untouched for `0.3.0` unless explicitly requested.
+- Design, contracts, task breakdown (`T001`–`T022`), and pre-implementation analysis (`F1`–`F4`) are complete and ready for implementation.

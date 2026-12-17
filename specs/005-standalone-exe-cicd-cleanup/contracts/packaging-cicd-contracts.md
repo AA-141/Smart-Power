@@ -22,6 +22,8 @@
   - **When running from source (`not getattr(sys, "frozen", False)`)**:
     - Unchanged `0.2.1` behavior: `cmd = [_worker_executable(), "-m", "smart_power.worker", ...]`, `PYTHONPATH` prepending `src`, `cwd = str(_project_root())`.
   - **Both modes on Windows**: `stdin/stdout/stderr = subprocess.DEVNULL`, `close_fds=True`, `creationflags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` (zero secondary console window).
+- Worker cancellation (`SmartPowerApp._stop_schedule()`):
+  - On Windows (`os.name == "nt"`), terminate the worker process tree with `["taskkill", "/PID", str(pid), "/T", "/F"]` (using `/T` ensures a `PyInstaller --onefile` bootloader parent and its child Python worker are both terminated even if cancelled before the worker rewrites `worker_pid`).
 
 ## 3. Shared Packaging Contract (`packaging/`)
 
@@ -32,7 +34,7 @@
   - `hiddenimports`: `collect_submodules("rich._unicode_data")`.
   - Single-file `EXE(...)` with `name="SmartPower"`, `console=True`, `icon="../assets/smart_power.ico"`, `version="version_info.txt"`, `upx=False` (avoids UPX false-positive antivirus flags!).
 - `packaging/build.py`:
-  - Verifies `assets/smart_power.ico` exists, runs `pyinstaller --clean --noconfirm packaging/smart_power.spec`, verifies `dist/SmartPower.exe` exists, runs smoke checks (`--version` outputs `Smart Power 0.3.0`; `--worker` dry-run smoke check with isolated temp state file exits `0`), and writes `dist/SHA256SUMS.txt`.
+  - Verifies `assets/smart_power.ico` exists, runs `pyinstaller --clean --noconfirm packaging/smart_power.spec`, verifies `dist/SmartPower.exe` exists, runs smoke checks (`--version` outputs `Smart Power 0.3.0`; `--worker` dry-run smoke check runs with an isolated temporary `LOCALAPPDATA` directory and `SMART_POWER_DRY_RUN=1`—never touching the user's real `state.json`—pre-writes a 1-second `lock` `ActiveSchedule`, executes `SmartPower.exe --worker ...`, asserts exit `0` and persisted `status == "completed"`), and writes `dist/SHA256SUMS.txt`.
   - Used identically by local builds (inside `.venv-build`) and `.github/workflows/release.yml` (`FR-006`).
 
 ## 4. GitHub CI/CD Workflows Contract (`.github/workflows/`)
@@ -45,7 +47,7 @@
   - Triggers: `push` on `tags: ['v*']` AND `workflow_dispatch`.
   - Permissions: `contents: write`, `id-token: write`, `attestations: write`.
   - Job `verify` (`windows-latest`): runs full dry-run test suite + ASCII check (blocks build/release on failure).
-  - Job `build-release` (`needs: verify`, `windows-latest`): installs `packaging/requirements-build.txt` -> runs `python packaging/build.py` (which builds + smoke-tests `dist/SmartPower.exe` + writes `dist/SHA256SUMS.txt`) -> `actions/attest-build-provenance@v4` on `dist/SmartPower.exe` -> `actions/upload-artifact@v4` (`SmartPower-windows-x64`) -> if `startsWith(github.ref, 'refs/tags/v')`, publishes `dist/SmartPower.exe` and `dist/SHA256SUMS.txt` via `softprops/action-gh-release@v3` (`generate_release_notes: true`).
+  - Job `build-release` (`needs: verify`, `windows-latest`): on `v*` tag pushes (`startsWith(github.ref, 'refs/tags/v')`), asserts tag matches package version (`github.ref_name == "v" + __version__`) before building -> installs `packaging/requirements-build.txt` -> runs `python packaging/build.py` (which builds + smoke-tests `dist/SmartPower.exe` + writes `dist/SHA256SUMS.txt`) -> `actions/attest-build-provenance@v4` on `dist/SmartPower.exe` -> `actions/upload-artifact@v4` (`SmartPower-windows-x64`) -> if `startsWith(github.ref, 'refs/tags/v')`, publishes `dist/SmartPower.exe` and `dist/SHA256SUMS.txt` via `softprops/action-gh-release@v3` (`generate_release_notes: true`).
 
 ## 5. README & Test Suite Threshold Contracts (`FR-010`–`FR-013`, `SC-004`, `SC-005`)
 
